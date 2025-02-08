@@ -6,8 +6,12 @@
 # the port the probe still succeeds and the agent would hook the WRONG app. So every probe
 # also checks the User-Agent for "Zalo/", and a busy-but-foreign port makes us fall through
 # to the next free port instead of silently mis-attaching.
+param(
+  [ValidateSet('Auto', 'Tcp', 'Pipe')][string]$Transport = 'Auto'
+)
 $ErrorActionPreference = "SilentlyContinue"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
+. (Join-Path $here 'cdp-startup.ps1')
 $log = Join-Path $here "data\autostart.log"
 $portFile = Join-Path $here "data\cdp-port.txt"
 function L($m){ "{0}  {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $m | Out-File -FilePath $log -Append -Encoding utf8 }
@@ -22,7 +26,10 @@ $PortRange = @(9222..9250)
 # Is a listener bound on this loopback port at all?
 function Test-PortBusy([int]$p) {
   $c = New-Object System.Net.Sockets.TcpClient
-  try { $c.Connect("127.0.0.1", $p); $c.Close(); return $true } catch { return $false }
+  try {
+    if (-not $c.ConnectAsync("127.0.0.1", $p).Wait(200)) { return $false }
+    return $c.Connected
+  } catch { return $false } finally { $c.Dispose() }
 }
 
 # 'zalo'   -> CDP answers AND belongs to Zalo (safe to attach)
@@ -46,6 +53,15 @@ $verDir = Get-ChildItem $base -Directory | Where-Object { $_.Name -match '^Zalo-
   Sort-Object { [version]($_.Name -replace '^Zalo-','') } -Descending | Select-Object -First 1
 if (-not $verDir) { L "no Zalo version dir; abort"; exit 0 }
 $exe = Join-Path $verDir.FullName "Zalo.exe"
+if ($Transport -eq 'Pipe' -or ($Transport -eq 'Auto' -and [version]($verDir.Name -replace '^Zalo-','') -ge [version]'26.11.20')) {
+  $viewerPort = 9333
+  if ($env:ZCAP_VIEWER_PORT) { $viewerPort = [int]$env:ZCAP_VIEWER_PORT }
+  try {
+    Start-ZaloPipeAgent -Executable $exe -Repository $here -ViewerPort $viewerPort -Background
+    L 'pipe agent started (hidden)'
+  } catch { L $_.Exception.Message; exit 1 }
+  return
+}
 
 # 1. Reuse a running Zalo that already exposes CDP (on any port we know about).
 $cdpUp = $false
@@ -71,38 +87,38 @@ if (-not $cdpUp) {
     L "port 9222 busy by another app ($squatter) -> using $port"
   }
 
-  # Relaunch with the flag. Backoff: if the first attempt does not come up as Zalo,
-  # try once more before giving up (slow start / single-instance lock race).
-  for ($attempt = 1; $attempt -le 2; $attempt++) {
+  # A rejected switch is deterministic: do not repeatedly restart Zalo or start
+  # a disconnected agent. Keep the precise reason in the scheduled-task log.
+  try {
     Get-Process -Name Zalo -ErrorAction SilentlyContinue | Stop-Process -Force
-    Start-Sleep -Seconds $(2 * $attempt)
-    Start-Process -FilePath $exe -ArgumentList @("--remote-debugging-port=$port","--remote-allow-origins=*")
-    L "relaunched Zalo with CDP on $port (attempt $attempt): $exe"
-    for ($i = 0; $i -lt 40; $i++) {
-      Start-Sleep -Milliseconds 800
-      if ((Test-Cdp $port) -eq "zalo") { $cdpUp = $true; break }
+    Start-Sleep -Seconds 2
+    Start-ZaloCdp -Executable $exe -Port $port -LogDirectory (Join-Path $here 'data') -Probe { param($p) Test-Cdp $p }
+    $cdpUp = $true
+  } catch {
+    L $_.Exception.Message
+    if ($Transport -eq 'Auto') {
+      $viewerPort = 9333
+      if ($env:ZCAP_VIEWER_PORT) { $viewerPort = [int]$env:ZCAP_VIEWER_PORT }
+      Start-ZaloPipeAgent -Executable $exe -Repository $here -ViewerPort $viewerPort -Background
+      return
     }
-    if ($cdpUp) { break }
-    $state = Test-Cdp $port
-    L "attempt $attempt failed (port $port = $state)"
-    if ($state -eq "other") { L "port $port got taken by another app; abort"; exit 0 }
+    Write-Error $_.Exception.Message -ErrorAction Continue
+    exit 1
   }
 }
 L ("CDP up: " + $cdpUp + " on port " + $port)
-if (-not $cdpUp) { L "Zalo never exposed CDP; agent will keep polling" }
 
 # Publish the port so start.ps1 / manual tools reuse the same one.
 "$port" | Out-File -FilePath $portFile -Encoding ascii
 
 # 3. Ensure a single agent instance
-Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
-  Where-Object { $_.CommandLine -like '*capture-agent*' } |
-  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Stop-ZcapAgent -Repository $here
 
 $node = (Get-Command node -ErrorAction SilentlyContinue).Source
 if (-not $node) { L "node not found on PATH; abort"; exit 0 }
 $env:ZCAP_CDP_PORT = $port
+$env:ZCAP_TRANSPORT = 'tcp'
 if ($env:ZCAP_VIEWER_PORT) { $env:ZCAP_VIEWER_PORT = $env:ZCAP_VIEWER_PORT }
-Start-Process -FilePath $node -ArgumentList "capture-agent.mjs" -WorkingDirectory $here -WindowStyle Hidden `
+Start-Process -FilePath $node -ArgumentList "`"$(Join-Path $here 'capture-agent.mjs')`"" -WorkingDirectory $here -WindowStyle Hidden `
   -RedirectStandardOutput (Join-Path $here "data\agent.log") -RedirectStandardError (Join-Path $here "data\agent.err.log")
 L "agent started (hidden) on port $port"

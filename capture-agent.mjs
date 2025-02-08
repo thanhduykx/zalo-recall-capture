@@ -15,6 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { jxlToPng, isJxl } from "./jxl.mjs";
+import { CdpPipe } from './cdp-pipe.mjs';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 // Port resolution: env var wins, then the port published by start/autostart.ps1, then 9222.
@@ -32,9 +33,26 @@ function fs_readPortFile() {
   return fs.readFileSync(path.join(__dir, "data", "cdp-port.txt"), "utf8").trim();
 }
 const CDP_PORT = resolveCdpPort();
+const TRANSPORT = process.env.ZCAP_TRANSPORT || 'tcp';
+if (!['tcp', 'pipe'].includes(TRANSPORT)) throw new Error('Invalid ZCAP_TRANSPORT');
+const connection = { transport: TRANSPORT, state: 'connecting', capturedThisRun: 0, hookInstalled: false };
 const VIEWER_PORT = Number(process.env.ZCAP_VIEWER_PORT || 9333);
 const DATA_DIR = path.join(__dir, "data");
 fs.mkdirSync(DATA_DIR, { recursive: true });
+let pipeBrowser = null;
+if (TRANSPORT === 'pipe') {
+  const executable = process.env.ZCAP_ZALO_EXE;
+  if (!executable || !fs.existsSync(executable)) throw new Error('ZCAP_ZALO_EXE must point to Zalo.exe');
+  const pipeLog = fs.createWriteStream(path.join(DATA_DIR, 'zalo-pipe.log'), { flags: 'a' });
+  pipeLog.on('error', error => log(`pipe log error: ${error.message}`));
+  pipeBrowser = new CdpPipe(executable, {
+    onOutput: output => pipeLog.write(output),
+  });
+  pipeBrowser.on('closed', error => { connection.state = 'disconnected'; log(error.message); });
+  const version = await pipeBrowser.start();
+  connection.zaloVersion = version.userAgent.match(/Zalo\/([^ ]+)/)?.[1];
+  log(`Zalo PC pipe ready: ${version.userAgent.match(/Zalo\/[^ ]+/)?.[0]}`);
+}
 
 const MESSAGES_LOG = path.join(DATA_DIR, "messages.jsonl");
 const RECALLS_LOG = path.join(DATA_DIR, "recalls.jsonl");
@@ -175,6 +193,7 @@ function isEmptyContent(c) {
 }
 function onMessage(rec) {
   if (!rec || !rec.msgId) return;
+  connection.capturedThisRun++;
   noteName(rec.fromUid, rec.dName);
   const prev = messages.get(rec.msgId);
   // Preserve the first captured ORIGINAL: if we already have real content and the new
@@ -227,7 +246,10 @@ function handleRecord(obj) {
   if (kind === "msg") { data._at = at; onMessage(data); }
   else if (kind === "recall") { data._at = at; onRecall(data); }
   else if (kind === "action-type") { if (!seenActionTypes.has(data)) { seenActionTypes.add(data); } }
-  else if (kind === "hook-status") { log("hook:", data, "@", obj.href || ""); }
+  else if (kind === "hook-status") {
+    if (data === 'msg-store-found' || data === 'installed-v3-overlay') connection.hookInstalled = true;
+    log("hook:", data, "@", obj.href || "");
+  }
   else if (kind === "error") { log("hook-error:", data); }
 }
 
@@ -238,6 +260,10 @@ class CDP {
     this.id = 0; this.pending = new Map(); this.ws = null; this.alive = false;
   }
   connect() {
+    if (pipeBrowser) {
+      return pipeBrowser.attach(this.targetId, message => this._onMsg(JSON.stringify(message)), () => { this.alive = false; })
+        .then(sessionId => { this.sessionId = sessionId; this.alive = true; });
+    }
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(this.wsUrl);
       this.ws = ws;
@@ -265,6 +291,7 @@ class CDP {
     }
   }
   send(method, params) {
+    if (pipeBrowser) return pipeBrowser.request(method, params || {}, this.sessionId);
     const id = ++this.id;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
@@ -279,6 +306,7 @@ class CDP {
     // re-inject on future document loads (reload / SPA re-mount)
     await this.send("Page.addScriptToEvaluateOnNewDocument", { source: HOOK_SRC }).catch(() => {});
     const r = await this.send("Runtime.evaluate", { expression: HOOK_SRC, awaitPromise: false, returnByValue: true });
+    if (r?.result?.value === 'installed' || r?.result?.value === 'already') connection.hookInstalled = true;
     log(`[${this.label}] inject ->`, r && r.result ? r.result.value : "?");
     await this.seedOriginals();
   }
@@ -301,7 +329,12 @@ class CDP {
 // ---------- target discovery / attach loop ---------------------------------
 const attached = new Map(); // targetId -> CDP
 async function listTargets() {
-  const res = await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`);
+  if (pipeBrowser) {
+    const { targetInfos } = await pipeBrowser.request('Target.getTargets');
+    return targetInfos.map(target => ({ ...target, id: target.targetId, webSocketDebuggerUrl: `pipe:${target.targetId}` }));
+  }
+  const res = await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`, { signal: AbortSignal.timeout(3000) });
+  if (!res.ok) throw new Error(`CDP HTTP ${res.status}`);
   return await res.json();
 }
 // Guard against attaching to a foreign app that grabbed the port (a status-200 probe is
@@ -324,8 +357,9 @@ async function attachLoop() {
   for (;;) {
     try {
       const targets = await listTargets();
+      connection.state = 'connected';
       if (lastErr) { log("CDP poll recovered"); lastErr = null; }
-      if (!announced) { await checkAppIsZalo(); log(`CDP up on ${CDP_PORT}; ${targets.length} targets`); announced = true; }
+      if (!announced) { if (!pipeBrowser) await checkAppIsZalo(); log(`CDP up via ${TRANSPORT}; ${targets.length} targets`); announced = true; }
       for (const t of targets) {
         if (t.type !== "page") continue;
         if (!t.webSocketDebuggerUrl) continue;
@@ -336,6 +370,7 @@ async function attachLoop() {
         catch (e) { log(`attach failed ${label}:`, e.message); }
       }
     } catch (e) {
+      connection.state = 'disconnected';
       // only log on transition, otherwise a dead port spams every 3s
       if (lastErr !== e.message) { log("CDP poll error:", e.message); lastErr = e.message; }
     }
@@ -455,7 +490,7 @@ const server = http.createServer(async (req, res) => {
     } catch (e) { res.writeHead(500); res.end("convert error: " + e.message); }
   } else if (req.url.startsWith("/api/stats")) {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ messages: messages.size, recalls: recalls.length, actionTypes: [...seenActionTypes].sort() }));
+    res.end(JSON.stringify({ messages: messages.size, recalls: recalls.length, actionTypes: [...seenActionTypes].sort(), connection }));
   } else {
     res.writeHead(404); res.end("not found");
   }
@@ -504,6 +539,7 @@ const VIEWER_HTML = `<!doctype html><html lang="vi"><head><meta charset="utf-8">
     <span style="flex:1"></span>
     <label class="stat"><input type="checkbox" id="auto" checked> Tự làm mới</label>
   </div>
+  <div class="stat" id="connectionStatus" role="status" aria-live="polite">Đang kiểm tra kết nối Zalo PC…</div>
   <div class="tabs">
     <button class="tab active" data-t="recall" onclick="setTab('recall')">Tin thu hồi</button>
     <button class="tab" data-t="archive" onclick="setTab('archive')">Kho lưu trữ (tìm kiếm)</button>
@@ -545,7 +581,18 @@ async function loadMedia(){
     return '<div class="cell"><a href="'+src+'" target="_blank">📄 '+it.ext+'<br>'+Math.round(it.size/1024)+'KB</a></div>';
   }).join('')+'</div>';
 }
-async function statHead(){ try{ const s=await (await fetch('/api/search?limit=1')).json(); }catch(e){} }
+async function statHead(){
+  const status=document.getElementById('connectionStatus');
+  try{
+    const response=await fetch('/api/stats');
+    if(!response.ok) throw new Error('agent unavailable');
+    const stats=await response.json();
+    const c=stats.connection;
+    status.textContent=c?.state==='connected'
+      ? (c.hookInstalled ? 'Đã kết nối Zalo PC · Phiên này: '+c.capturedThisRun+' tin' : 'Đã kết nối Zalo PC · Đang chờ kho tin nhắn')
+      : 'Chưa kết nối Zalo PC · Chạy lại công cụ nếu Zalo đã đóng';
+  }catch(e){ status.textContent='Không kết nối được agent.'; }
+}
 async function loadRecall(){
   const j = await (await fetch('/api/recalled')).json();
   document.getElementById('m').textContent=j.stats.messages; document.getElementById('r').textContent=j.stats.recalls;
@@ -578,7 +625,7 @@ async function loadArchive(){
       \${ it.media ? ('<div style="margin-top:6px"><a href="'+ (it.media.startsWith('http')?it.media:('/'+it.media)) +'" target="_blank" style="color:var(--accent)">📎 Mở media đã lưu</a></div>') : '' }
     </div>\`).join('');
 }
-async function load(){ try{ if(tab==='recall') await loadRecall(); else if(tab==='archive') await loadArchive(); else await loadMedia(); }catch(e){} }
+async function load(){ await statHead(); try{ if(tab==='recall') await loadRecall(); else if(tab==='archive') await loadArchive(); else await loadMedia(); }catch(e){} }
 let dt=null; function debSearch(){ clearTimeout(dt); dt=setTimeout(doSearch,300); }
 function doSearch(){ if(tab==='archive') loadArchive(); else if(tab==='media') loadMedia(); }
 load(); setInterval(()=>{ if(document.getElementById('auto').checked && tab!=='media') load(); }, 4000);
@@ -588,5 +635,5 @@ load(); setInterval(()=>{ if(document.getElementById('auto').checked && tab!=='m
 loadExisting();
 try { buildMediaIndex(); } catch (e) { log("media index error: " + e.message); }
 server.listen(VIEWER_PORT, "127.0.0.1", () => log(`viewer: http://localhost:${VIEWER_PORT}`));
-log(`connecting to Zalo CDP on 127.0.0.1:${CDP_PORT} … (start Zalo via start.ps1 if not yet)`);
+log(`connecting to Zalo PC via ${TRANSPORT}${pipeBrowser ? '' : ` on 127.0.0.1:${CDP_PORT}`} …`);
 attachLoop();

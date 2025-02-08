@@ -6,17 +6,23 @@
 # probe still succeeds and the hook lands in the wrong app. So probes also check the
 # User-Agent for "Zalo/", and a busy-but-foreign port falls through to the next free port.
 param(
-  [int]$CdpPort = 9222,
-  [int]$ViewerPort = 9333
+  [ValidateRange(1,65535)][int]$CdpPort = 9222,
+  [ValidateRange(1,65535)][int]$ViewerPort = 9333,
+  [ValidateSet('Auto', 'Tcp', 'Pipe')][string]$Transport = 'Auto'
 )
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
+. (Join-Path $here 'cdp-startup.ps1')
+Stop-ZcapAgent -Repository $here
 $portFile = Join-Path $here "data\cdp-port.txt"
 $PortRange = @(9222..9250)
 
 function Test-PortBusy([int]$p) {
   $c = New-Object System.Net.Sockets.TcpClient
-  try { $c.Connect("127.0.0.1", $p); $c.Close(); return $true } catch { return $false }
+  try {
+    if (-not $c.ConnectAsync("127.0.0.1", $p).Wait(200)) { return $false }
+    return $c.Connected
+  } catch { return $false } finally { $c.Dispose() }
 }
 # 'zalo' | 'other' | 'closed'
 function Test-Cdp([int]$p) {
@@ -38,6 +44,10 @@ if (-not $verDir) { throw "Khong tim thay thu muc Zalo-x.y.z trong $base" }
 $exe = Join-Path $verDir.FullName "Zalo.exe"
 if (-not (Test-Path $exe)) { throw "Khong tim thay $exe" }
 Write-Host "[*] Zalo: $exe" -ForegroundColor Cyan
+if ($Transport -eq 'Pipe' -or ($Transport -eq 'Auto' -and [version]($verDir.Name -replace '^Zalo-','') -ge [version]'26.11.20')) {
+  Start-ZaloPipeAgent -Executable $exe -Repository $here -ViewerPort $ViewerPort
+  return
+}
 
 # 2. Reuse an already-exposed Zalo CDP port, else choose a free one.
 $port = 0
@@ -64,18 +74,18 @@ if (-not $cdpUp) {
     Start-Sleep -Seconds 2
   }
 
-  # 4. Relaunch with remote debugging. --remote-allow-origins=* is REQUIRED for a
-  #    non-browser WebSocket client (Node) to attach on modern Chromium/Electron.
+  # 4. Launch and verify CDP before starting the agent or publishing its port.
   Write-Host "[*] Mo lai Zalo voi CDP port $port ..." -ForegroundColor Cyan
-  Start-Process -FilePath $exe -ArgumentList @("--remote-debugging-port=$port", "--remote-allow-origins=*")
-
-  # 5. Wait for the CDP endpoint to come up as Zalo
-  for ($i = 0; $i -lt 30; $i++) {
-    Start-Sleep -Milliseconds 800
-    if ((Test-Cdp $port) -eq "zalo") { $cdpUp = $true; break }
+  try {
+    Start-ZaloCdp -Executable $exe -Port $port -LogDirectory (Join-Path $here 'data') -Probe { param($p) Test-Cdp $p }
+  } catch {
+    if ($Transport -eq 'Tcp') { throw }
+    Write-Host "[!] $($_.Exception.Message)" -ForegroundColor Yellow
+    Start-ZaloPipeAgent -Executable $exe -Repository $here -ViewerPort $ViewerPort
+    return
   }
-  if (-not $cdpUp) { Write-Host "[!] CDP chua phan hoi tren $port. Dang nhap Zalo xong roi thu lai, hoac kiem tra firewall." -ForegroundColor Red }
-  else { Write-Host "[+] CDP san sang." -ForegroundColor Green }
+  $cdpUp = $true
+  Write-Host "[+] CDP san sang." -ForegroundColor Green
 } else {
   Write-Host "[*] Dung lai CDP dang co tren port $port." -ForegroundColor Cyan
 }
@@ -86,6 +96,7 @@ New-Item -ItemType Directory -Force -Path (Split-Path -Parent $portFile) | Out-N
 # 6. Start the capture agent (foreground). Ctrl+C to stop.
 $env:ZCAP_CDP_PORT = $port
 $env:ZCAP_VIEWER_PORT = $ViewerPort
+$env:ZCAP_TRANSPORT = 'tcp'
 Write-Host "[*] Chay agent... Trang xem: http://localhost:$ViewerPort" -ForegroundColor Cyan
 Start-Process "http://localhost:$ViewerPort"
 node (Join-Path $here "capture-agent.mjs")
