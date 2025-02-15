@@ -13,7 +13,7 @@ Ghi lại tin nhắn đã quan sát trong ứng dụng **Zalo PC** và giữ b�
 
 **Phạm vi đã kiểm chứng:** Zalo PC **26.10.20** trên Windows, kết nối TCP và pipe, chạy tay và chạy ngầm. Trong kiểm thử pipe thật, một tin thu hồi được đối chiếu theo `msgId` và khớp nội dung gốc đã lưu. Hai bản ghi khác là preview sidebar, không được tính thành hai tin độc lập.
 
-**Zalo 26.11.20 ở máy báo lỗi chưa được kiểm thử trực tiếp.** Auto chọn pipe cho bản này để tránh hai cờ bị từ chối. Nếu Zalo cũng chặn pipe, tool sẽ báo lỗi; không có cam kết hỗ trợ mọi phiên bản hiện tại hoặc tương lai khi chưa kiểm chứng.
+**Zalo 26.11.20: hiện chưa tương thích trên bản đã được người dùng báo lỗi.** Log từ máy đó xác nhận ứng dụng từ chối cả TCP (`remote-debugging-port`, `remote-allow-origins`) và pipe (`remote-debugging-pipe`). Pipe chỉ được kiểm thử thành công trên 26.10.20; không phải bản sửa đã được xác minh cho 26.11.20. Đổi cổng, cài lại npm hoặc thử lại cùng lệnh không xử lý được việc ứng dụng từ chối cờ.
 
 ## 1. Cài đặt lần đầu
 
@@ -139,7 +139,11 @@ Gỡ task không tự xóa kho tin nhắn.
 
 ### `CDP_PIPE_BLOCKED`
 
-Ứng dụng cũng từ chối cờ pipe. Cần kiểm tra đúng bản Zalo và log của máy đó để có bản sửa tiếp theo. Không tắt kiểm tra toàn vẹn, không vá file Zalo và không tự hạ phiên bản trên dữ liệu đang dùng.
+Ứng dụng cũng từ chối cờ pipe. Trường hợp này đã được báo cáo trên Zalo 26.11.20 và chưa có cách kết nối PC tương thích được xác minh trong dự án.
+
+Để tái hiện và sửa đúng bản này, cần bộ cài tương ứng hoặc bản nén thư mục chương trình `%LOCALAPPDATA%\Programs\Zalo\Zalo-26.11.20` của máy gặp lỗi. Không gửi thư mục `ZaloData`, kho `data/` của công cụ, cookie hay thông tin đăng nhập. Chỉ log lỗi không đủ để xác định cách thay thế cơ chế kết nối bị chặn.
+
+Không tự hạ phiên bản trên dữ liệu đang dùng hoặc tắt kiểm tra toàn vẹn để thử một cách chưa được kiểm chứng.
 
 ### `CDP pipe timeout: Browser.getVersion` hoặc `Zalo pipe exited`
 
