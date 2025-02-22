@@ -8,12 +8,12 @@
 param(
   [ValidateRange(1,65535)][int]$CdpPort = 9222,
   [ValidateRange(1,65535)][int]$ViewerPort = 9333,
-  [ValidateSet('Auto', 'Tcp', 'Pipe')][string]$Transport = 'Auto'
+  [ValidateSet('Auto', 'Tcp', 'Pipe')][string]$Transport = 'Auto',
+  [string]$ZaloExe
 )
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $here 'cdp-startup.ps1')
-Stop-ZcapAgent -Repository $here
 $portFile = Join-Path $here "data\cdp-port.txt"
 $PortRange = @(9222..9250)
 
@@ -35,16 +35,33 @@ function Test-Cdp([int]$p) {
 }
 
 # 1. Resolve the latest installed Zalo Electron executable (proper version sort)
-$base = Join-Path $env:LOCALAPPDATA "Programs\Zalo"
-$verDir = Get-ChildItem $base -Directory |
-  Where-Object { $_.Name -match '^Zalo-(\d+)\.(\d+)\.(\d+)$' } |
-  Sort-Object { [version]($_.Name -replace '^Zalo-','') } -Descending |
-  Select-Object -First 1
-if (-not $verDir) { throw "Khong tim thay thu muc Zalo-x.y.z trong $base" }
-$exe = Join-Path $verDir.FullName "Zalo.exe"
-if (-not (Test-Path $exe)) { throw "Khong tim thay $exe" }
+$preferPipe = [bool]$ZaloExe
+if ($ZaloExe) {
+  $exe = (Resolve-Path -LiteralPath $ZaloExe -ErrorAction Stop).Path
+  if (-not (Test-Path -LiteralPath $exe -PathType Leaf) -or (Split-Path $exe -Leaf) -ine 'Zalo.exe') { throw 'ZaloExe phai tro den tap tin Zalo.exe.' }
+  $copyDirectory = Split-Path -Parent $exe
+  $copyManifestPath = Join-Path $copyDirectory 'zcap-runtime-copy.json'
+  if (Test-Path -LiteralPath $copyManifestPath -PathType Leaf) {
+    $copyManifest = Get-Content -LiteralPath $copyManifestPath -Raw | ConvertFrom-Json -ErrorAction Stop
+    if ($copyManifest.complete -ne $true -or $copyManifest.format -ne 1) { throw 'Ban sao chuong trinh chua hoan tat; khong khoi dong.' }
+    $exeHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256 -ErrorAction Stop).Hash
+    $asarHash = (Get-FileHash -LiteralPath (Join-Path $copyDirectory 'resources/app.asar') -Algorithm SHA256 -ErrorAction Stop).Hash
+    if ($exeHash -ne $copyManifest.copiedExeSha256 -or $asarHash -ne $copyManifest.copiedAsarSha256) { throw 'Ban sao da thay doi so voi manifest; can tao lai tu ban cai goc.' }
+  }
+} else {
+  $base = Join-Path $env:LOCALAPPDATA "Programs\Zalo"
+  $verDir = Get-ChildItem $base -Directory |
+    Where-Object { $_.Name -match '^Zalo-(\d+)\.(\d+)\.(\d+)$' } |
+    Sort-Object { [version]($_.Name -replace '^Zalo-','') } -Descending |
+    Select-Object -First 1
+  if (-not $verDir) { throw "Khong tim thay thu muc Zalo-x.y.z trong $base" }
+  $exe = Join-Path $verDir.FullName "Zalo.exe"
+  if (-not (Test-Path $exe)) { throw "Khong tim thay $exe" }
+  $preferPipe = [version]($verDir.Name -replace '^Zalo-','') -ge [version]'26.11.20'
+}
+Stop-ZcapAgent -Repository $here
 Write-Host "[*] Zalo: $exe" -ForegroundColor Cyan
-if ($Transport -eq 'Pipe' -or ($Transport -eq 'Auto' -and [version]($verDir.Name -replace '^Zalo-','') -ge [version]'26.11.20')) {
+if ($Transport -eq 'Pipe' -or ($Transport -eq 'Auto' -and $preferPipe)) {
   Start-ZaloPipeAgent -Executable $exe -Repository $here -ViewerPort $ViewerPort
   return
 }
