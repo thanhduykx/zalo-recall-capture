@@ -4,14 +4,27 @@ param(
   [ValidateRange(1,65535)][int]$ViewerPort = 9333,
   [switch]$TrustCA,
   [string]$ZaloExe,
-  [string]$PythonExe = 'python'
+  [string]$PythonExe = 'python',
+  [switch]$CheckOnly
 )
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $here 'cdp-startup.ps1')
+. (Join-Path $here 'mitm-startup.ps1')
 if ($ProxyPort -eq $ViewerPort) { throw 'ProxyPort va ViewerPort phai khac nhau.' }
-$python = (Get-Command $PythonExe -ErrorAction Stop).Source
-$node = (Get-Command node -ErrorAction Stop).Source
+$environment = Get-ZcapMitmEnvironment -PythonExe $PythonExe
+$python = $environment.Python
+$node = $environment.Node
+$exe = Resolve-ZcapMitmZalo -ZaloExe $ZaloExe
+if ((Get-AuthenticodeSignature -LiteralPath $exe).Status -ne 'Valid') { throw 'Che do MITM nay can EXE Zalo goc co chu ky hop le.' }
+if ($CheckOnly) {
+  Assert-ZcapMitmPortAvailable -Port $ProxyPort
+  Assert-ZcapMitmPortAvailable -Port $ViewerPort
+  Write-Host "[+] Node $($environment.NodeVersion); Python $($environment.PythonVersion); mitmproxy $($environment.MitmproxyVersion)"
+  Write-Host "[+] Zalo: $exe"
+  Write-Host '[+] Kiem tra dieu kien khoi chay dat. Chua tao/tin cay CA, chua dung/mo Zalo. Day chua phai test nhan tin.'
+  return
+}
 $mitmDirectory = Join-Path $here 'data/mitm'
 & (Join-Path $here 'lock-data.ps1')
 $caOutput = & $python (Join-Path $here 'mitm_ca.py') --directory (Join-Path $mitmDirectory 'ca')
@@ -22,17 +35,6 @@ $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]:
 if ($certificate.Thumbprint -ne $ca.thumbprint) { throw 'CA fingerprint khong khop.' }
 Write-Host "[*] CA rieng cua cong cu: $($certificate.Thumbprint)"
 Write-Host '[*] Chi CurrentUser/Root; khong doi proxy he thong hay LocalMachine.'
-
-if ($ZaloExe) { $exe = (Resolve-Path -LiteralPath $ZaloExe).Path }
-else {
-  $base = Join-Path $env:LOCALAPPDATA 'Programs/Zalo'
-  $versionDirectory = Get-ChildItem -LiteralPath $base -Directory | Where-Object Name -Match '^Zalo-\d+\.\d+\.\d+$' |
-    Sort-Object { [version]($_.Name -replace '^Zalo-','') } -Descending | Select-Object -First 1
-  if (-not $versionDirectory) { throw 'Khong tim thay Zalo PC.' }
-  $exe = Join-Path $versionDirectory.FullName 'Zalo.exe'
-}
-if ((Split-Path $exe -Leaf) -ine 'Zalo.exe' -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'ZaloExe khong hop le.' }
-if ((Get-AuthenticodeSignature -LiteralPath $exe).Status -ne 'Valid') { throw 'Che do MITM nay can EXE Zalo goc co chu ky hop le.' }
 
 function Stop-OwnProxy {
   $marker = Join-Path $mitmDirectory 'proxy-process.json'

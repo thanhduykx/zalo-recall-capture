@@ -4,12 +4,26 @@ import base64
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 import zlib
 from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mitm_wire import MAX_BYTES, decode_envelope, decode_frame, inflate_limited, project_messages
 from mitm_addon import ZaloObserver, in_scope
+from mitm_ca import prepare
+
+
+class ProjectCaTests(unittest.TestCase):
+    def test_fresh_installations_get_distinct_ca_and_existing_installation_reuses_its_ca(self):
+        with tempfile.TemporaryDirectory(prefix='zcap ca test ') as directory:
+            first = prepare(Path(directory) / 'machine-one')
+            repeated = prepare(Path(directory) / 'machine-one')
+            second = prepare(Path(directory) / 'machine-two')
+            self.assertEqual(first['thumbprint'], repeated['thumbprint'])
+            self.assertNotEqual(first['thumbprint'], second['thumbprint'])
+            self.assertFalse(first['trustStoreModified'])
+            self.assertNotIn('PRIVATE KEY', Path(first['certificate']).read_text())
 
 
 class MitmWireTests(unittest.TestCase):
