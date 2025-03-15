@@ -17,6 +17,7 @@ import { spawn } from "node:child_process";
 import { jxlToPng, isJxl } from "./jxl.mjs";
 import { CdpPipe } from './cdp-pipe.mjs';
 import { MitmTransport } from './mitm-transport.mjs';
+import { resolveRecallOriginal, unseenRecallIds } from './recall-originals.mjs';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 // Port resolution: env var wins, then the port published by start/autostart.ps1, then 9222.
@@ -224,16 +225,20 @@ function onRecall(rec) {
     toast(`🔓 Thu hồi trong "${rec.convName || "hội thoại"}"`, String(rec.originalText || "").slice(0, 180));
     return;
   }
-  const msgIds = (rec.msgIds || []).map(String);
+  if (rec.type === 'HISTORY_RECALL') connection.historyRecallsObserved = (connection.historyRecallsObserved || 0) + (rec.msgIds || []).length;
+  const msgIds = unseenRecallIds(rec.msgIds, recalledIds);
+  if (!msgIds.length) return;
   const originals = msgIds.map((id) => {
     const m = messages.get(id);
-    return m ? { msgId: id, fromUid: m.fromUid, toUid: m.toUid, msgType: m.msgType, ts: m.ts, dName: m.dName, content: m.content, full: m.full }
+    return m && !isEmptyContent(extractText(m)) ? { msgId: id, fromUid: m.fromUid, toUid: m.toUid, msgType: m.msgType, ts: m.ts, dName: m.dName, content: m.content, full: m.full }
              : { msgId: id, missing: true };
   });
   const entry = { at: rec._at || Date.now(), type: rec.type, conversationId: rec.conversationId, msgIds, originals, rawAction: rec.action };
   recalls.push(entry);
   msgIds.forEach((id) => recalledIds.add(id));
   recallStream.write(JSON.stringify(entry) + "\n");
+  // Loading old history must not emit a burst of new-message desktop alerts.
+  if (rec.type === 'HISTORY_RECALL') return;
   const found = originals.filter((o) => !o.missing).length;
   log(`RECALL (${rec.type}) ids=${msgIds.length} original-content-found=${found}`);
   // desktop notification with the recovered original (if any)
@@ -386,7 +391,7 @@ function recalledView() {
   return recalls.slice().reverse().map((r) => ({
     at: r.at, type: r.type, conversationId: r.conversationId,
     convName: r.convName,
-    items: r.originals.map((o) => ({
+    items: r.originals.map(o => resolveRecallOriginal(o, messages, candidate => !isEmptyContent(extractText(candidate)))).map((o) => ({
       msgId: o.msgId, from: o.fromUid, fromName: nameOf(o.fromUid) || o.dName || r.convName, to: o.toUid, msgType: o.msgType, ts: o.ts, dName: o.dName,
       recovered: !o.missing, source: o.source,
       text: extractText(o),

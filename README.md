@@ -6,6 +6,8 @@ Ghi lại tin nhắn đã quan sát trong ứng dụng **Zalo PC** và giữ b�
 
 **Giới hạn kiểm chứng MITM hiện tại:** đã nhận 13 bản ghi tin trong phiên thật; đã thấy một sự kiện thu hồi nhưng thiếu bản gốc tương ứng trong kho. Chưa xác nhận đầy đủ chuỗi gửi → lưu bản gốc → thu hồi trên phiên MITM. Không coi kết quả CDP cũ hay fixture giải mã là bằng chứng bước này; không cam kết mọi phiên bản Zalo đều tương thích.
 
+**Tin mã hóa đầu cuối và lịch sử:** đường CDP đọc kho tin sau xử lý của Zalo, dùng bộ giải mã của chính ứng dụng thay vì CA. Đã chạy bản sao riêng của Zalo Windows 26.11.20 qua pipe, hook hoạt động và nhận 13 bản ghi sau khi người dùng mở chat họ xác nhận có mã hóa đầu cuối. Chưa thử gửi/thu hồi trong chat mã hóa đó. Việc đọc được kho tin không được diễn giải thành giải mã độc lập giao thức E2EE.
+
 ![Giao diện minh họa](assets/banner.jpg)
 
 ## Bản sửa 1.1.0
@@ -205,7 +207,7 @@ Một hướng khác là bản sao chương trình cục bộ. Công cụ mới 
 - Đã sửa và kiểm tra cấu trúc ASAR thật của gói macOS 26.11.20: giữ nguyên độ dài/offset và cập nhật hash của file guard.
 - Đã chạy guard chính thức 26.11.20 trong một ứng dụng mẫu trên runtime Electron Windows lấy từ bộ cài 26.11.12: bản nguồn từ chối pipe, bản sao mở pipe thành công; file nguồn không đổi.
 - Các kiểm tra tự động xác minh chỉ gỡ cấm pipe, không đổi các fuse khác, không ghi đè thư mục đích có sẵn và không sao chép thư mục profile.
-- **Chưa chạy toàn bộ Zalo Windows 26.11.20.** Đây là hướng thử nghiệm để kiểm chứng trên chính máy gặp lỗi, không phải kết quả đã xác nhận hỗ trợ đầy đủ phiên bản đó. Runtime mới có thể còn kiểm tra khác.
+- Đã khởi động bản sao của bộ cài **Windows 26.11.20.3672** trên máy thử: pipe kết nối, hook tìm thấy kho tin và nhận 13 bản ghi trong phiên. Bản cài gốc giữ nguyên hash EXE/ASAR. Chưa xác minh đầy đủ gửi/thu hồi trong chat mã hóa đầu cuối; runtime và profile trên máy khác vẫn cần kiểm tra riêng.
 
 ### Cách thử trên máy đang cài 26.11.20
 
@@ -347,6 +349,14 @@ Kiểm tra live chỉ in trạng thái, phiên bản và số lượng. Với pi
 
 ## 8. Dữ liệu và giới hạn
 
+### Tin đã thu hồi trước khi bật công cụ
+
+Trong chế độ CDP, mở một chat và tải phần lịch sử cần xem. Tool ghi nhận tin có `msgType=20` là sự kiện `HISTORY_RECALL`, đối chiếu bằng đúng `msgId` với bản gốc trong kho lưu. Nếu bản gốc cùng ID được quan sát về sau, dashboard đối chiếu lại khi tải dữ liệu; không cần tạo sự kiện thu hồi giả và không gửi thông báo desktop hàng loạt khi mở lịch sử. Mở lại cùng tin không tạo thêm sự kiện trùng ID.
+
+Kiểm tra trực tiếp Windows 26.11.20 đã nhận diện lại 1 tin thu hồi cũ qua `connection.historyRecallsObserved`; sự kiện đã có trong kho nên tổng số không tăng. Bản gốc của tin đó vẫn thiếu, không được tính là khôi phục thành công.
+
+Nếu chỉ còn dòng “Tin nhắn đã được thu hồi”, dashboard báo thiếu bản gốc. Các file DB cục bộ được kiểm tra trên máy thử có dấu hiệu mã hóa, chưa có adapter đọc/giải mã độc lập cho chúng. Bản gốc đã bị xóa khỏi mọi nguồn và không có bản sao/khóa phù hợp thì không thể khôi phục bằng chức năng này. Các kiểm tra fixture về đối chiếu lại bản gốc không phải bằng chứng đã tìm lại được một tin cũ ngoài thực tế.
+
 - Tin nhắn và media được lưu trong `data/`, được Git ignore. Agent có thể tải media từ URL trong tin nhắn; dashboard chỉ lắng nghe trên `127.0.0.1`.
 - Nội dung đầy đủ đã quan sát được giữ để đối chiếu thu hồi. Preview sidebar chỉ là phần xem trước, có thể bị cắt ngắn; bản ghi sidebar có thể trùng một sự kiện đã bắt theo `msgId`.
 - Không bảo đảm khôi phục media đã mất cache hoặc nội dung chưa từng được ghi nhận.
@@ -366,5 +376,6 @@ Kiểm tra live chỉ in trạng thái, phiên bản và số lượng. Với pi
 - `cdp-pipe.mjs`: CDP qua pipe, định tuyến lệnh và sự kiện theo session.
 - `prepare-runtime-copy.mjs`, `runtime-copy.mjs`: kiểm tra và tạo bản sao PC thử nghiệm, chỉ khi chọn `--create`.
 - `capture-agent.mjs`: thu thập, lưu kho, tải media và phục vụ dashboard.
+- `recall-originals.mjs`: đối chiếu bản gốc cùng ID và loại sự kiện thu hồi trùng.
 - `hook.js`: quan sát kho tin nhắn và hiển thị overlay trong Zalo PC.
 - `tests/`: fixture, kiểm tra hồi quy và kiểm tra live.
