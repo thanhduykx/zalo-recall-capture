@@ -18,6 +18,7 @@ import { jxlToPng, isJxl } from "./jxl.mjs";
 import { CdpPipe } from './cdp-pipe.mjs';
 import { MitmTransport } from './mitm-transport.mjs';
 import { resolveRecallOriginal, unseenRecallIds } from './recall-originals.mjs';
+import { mediaCandidates, mediaView, storedMediaExtension, trustedMediaUrl } from './message-media.mjs';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 // Port resolution: env var wins, then the port published by start/autostart.ps1, then 9222.
@@ -101,7 +102,7 @@ function buildMediaIndex() {
 function getMediaIndex() { if (Date.now() - mediaIndexAt > 5 * 60 * 1000) buildMediaIndex(); return mediaIndex; }
 function safeCachePath(rel) {
   const fp = path.resolve(MEDIA_CACHE_ROOT, rel);
-  if (!fp.startsWith(path.resolve(MEDIA_CACHE_ROOT))) return null;
+  if (!fp.startsWith(path.resolve(MEDIA_CACHE_ROOT) + path.sep)) return null;
   return fp;
 }
 const CTYPE = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime" };
@@ -114,23 +115,33 @@ function extOf(url, ctype) {
 }
 async function downloadMedia(rec) {
   const id = String(rec.msgId);
-  if (downloadedMedia.has(id) || !rec.media) return;
+  if (downloadedMedia.has(id)) return;
   downloadedMedia.add(id);
-  const url = rec.media.oriUrl || rec.media.normalUrl || rec.media.hdUrl || rec.media.href || rec.media.url || rec.media.thumbUrl;
-  if (!url) return;
+  const url = mediaCandidates(rec)[0];
+  if (!url || !trustedMediaUrl(url)) { downloadedMedia.delete(id); return; }
+  const ctrl = new AbortController();
+  const to = setTimeout(() => ctrl.abort(), 20000);
   try {
-    const ctrl = new AbortController();
-    const to = setTimeout(() => ctrl.abort(), 20000);
-    const res = await fetch(url, { signal: ctrl.signal, redirect: "follow" });
-    clearTimeout(to);
+    let target = url, res;
+    for (let redirect=0; redirect<5; redirect++) {
+      if (!trustedMediaUrl(target)) throw new Error('Untrusted media host');
+      res = await fetch(target, { signal: ctrl.signal, redirect: 'manual' });
+      if (![301,302,303,307,308].includes(res.status)) break;
+      await res.body?.cancel();
+      target = new URL(res.headers.get('location'), target).href;
+    }
     if (!res.ok) { log(`media ${id}: HTTP ${res.status}`); return; }
-    const buf = Buffer.from(await res.arrayBuffer());
-    const file = id + extOf(url, res.headers.get("content-type") || "");
+    const chunks=[]; let size=0;
+    try { for await (const chunk of res.body) { size+=chunk.length; if(size>32*1024*1024) throw new Error('Media too large'); chunks.push(chunk); } }
+    finally { clearTimeout(to); }
+    const buf = Buffer.concat(chunks);
+    const file = id.replace(/[^a-zA-Z0-9_-]/g, '_') + storedMediaExtension(url, res.headers.get("content-type") || "");
     fs.writeFileSync(path.join(MEDIA_DIR, file), buf);
     const m = messages.get(id);
     if (m) { m.mediaLocal = "media/" + file; msgStream.write(JSON.stringify(m) + "\n"); }
     log(`media saved: ${file} (${(buf.length / 1024).toFixed(0)}KB)`);
-  } catch (e) { log(`media ${id} fail: ${e.message}`); }
+  } catch (e) { log(`media ${id} download failed`); }
+  finally { clearTimeout(to); if (!messages.get(id)?.mediaLocal) downloadedMedia.delete(id); }
 }
 
 // ---------- in-memory state -------------------------------------------------
@@ -209,7 +220,7 @@ function onMessage(rec) {
   }
   messages.set(rec.msgId, Object.assign({}, prev, rec, { capturedAt: rec._at }));
   msgStream.write(JSON.stringify(messages.get(rec.msgId)) + "\n");
-  if (rec.media && !(prev && prev.mediaLocal)) downloadMedia(messages.get(rec.msgId));
+  if (mediaView(rec).media && !(prev && prev.mediaLocal)) downloadMedia(messages.get(rec.msgId));
 }
 
 function onRecall(rec) {
@@ -230,7 +241,7 @@ function onRecall(rec) {
   if (!msgIds.length) return;
   const originals = msgIds.map((id) => {
     const m = messages.get(id);
-    return m && !isEmptyContent(extractText(m)) ? { msgId: id, fromUid: m.fromUid, toUid: m.toUid, msgType: m.msgType, ts: m.ts, dName: m.dName, content: m.content, full: m.full }
+    return m && (!isEmptyContent(extractText(m)) || (m.msgType !== 20 && mediaView(m).media)) ? { msgId: id, fromUid: m.fromUid, toUid: m.toUid, msgType: m.msgType, ts: m.ts, dName: m.dName, content: m.content, full: m.full, media:m.media, mediaLocal:m.mediaLocal }
              : { msgId: id, missing: true };
   });
   const entry = { at: rec._at || Date.now(), type: rec.type, conversationId: rec.conversationId, msgIds, originals, rawAction: rec.action };
@@ -391,10 +402,11 @@ function recalledView() {
   return recalls.slice().reverse().map((r) => ({
     at: r.at, type: r.type, conversationId: r.conversationId,
     convName: r.convName,
-    items: r.originals.map(o => resolveRecallOriginal(o, messages, candidate => !isEmptyContent(extractText(candidate)))).map((o) => ({
+    items: r.originals.map(o => resolveRecallOriginal(o, messages, candidate => !isEmptyContent(extractText(candidate)) || (candidate.msgType !== 20 && !!mediaView(candidate).media))).map((o) => ({
       msgId: o.msgId, from: o.fromUid, fromName: nameOf(o.fromUid) || o.dName || r.convName, to: o.toUid, msgType: o.msgType, ts: o.ts, dName: o.dName,
       recovered: !o.missing, source: o.source,
       text: extractText(o),
+      ...mediaView(messages.get(String(o.msgId)) || o),
     })),
   }));
 }
@@ -411,10 +423,10 @@ function searchArchive(q, limit) {
   for (const m of messages.values()) {
     let text = textOfMsg(m);
     if (typeof text !== "string") text = "";
-    const hasMedia = !!(m.mediaLocal || m.media);
+    const hasMedia = !!mediaView(m).media;
     if (!text && !hasMedia) continue;
     if (needle && !(text.toLowerCase().includes(needle) || (nameOf(m.fromUid) || "").toLowerCase().includes(needle))) continue;
-    out.push({ msgId: m.msgId, fromName: nameOf(m.fromUid), fromUid: m.fromUid, conversationId: m.conversationId, ts: m.ts, text, recalled: recalledIds.has(String(m.msgId)), media: m.mediaLocal || (m.media && (m.media.href || m.media.oriUrl)) || null });
+    out.push({ msgId: m.msgId, fromName: nameOf(m.fromUid), fromUid: m.fromUid, conversationId: m.conversationId, ts: m.ts, text, recalled: recalledIds.has(String(m.msgId)), ...mediaView(m) });
   }
   out.sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
   return out.slice(0, limit || 300);
@@ -460,9 +472,13 @@ const server = http.createServer(async (req, res) => {
   } else if (req.url.startsWith("/media/")) {
     const name = path.basename(decodeURIComponent(req.url.replace(/^\/media\//, "").split("?")[0]));
     const fp = path.join(MEDIA_DIR, name);
-    if (fp.startsWith(MEDIA_DIR) && fs.existsSync(fp)) {
-      res.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": `inline; filename="${name}"` });
-      fs.createReadStream(fp).pipe(res);
+    if (fp.startsWith(MEDIA_DIR + path.sep) && fs.existsSync(fp)) {
+      try {
+        const ext = path.extname(fp).toLowerCase();
+        const displayPath = ext === '.jxl' ? await jxlToPng(fp, PNG_CACHE, 1600) : fp;
+        res.writeHead(200, { "content-type": ext === '.jxl' ? 'image/png' : (CTYPE[ext] || 'application/octet-stream'), 'x-content-type-options':'nosniff' });
+        fs.createReadStream(displayPath).pipe(res);
+      } catch { res.writeHead(422); res.end('Media could not be decoded'); }
     } else { res.writeHead(404); res.end("no media"); }
   } else if (req.url.startsWith("/api/media-cache")) {
     const u = new URL(req.url, "http://x");
@@ -497,7 +513,7 @@ const server = http.createServer(async (req, res) => {
     } catch (e) { res.writeHead(500); res.end("convert error: " + e.message); }
   } else if (req.url.startsWith("/api/stats")) {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ messages: messages.size, recalls: recalls.length, actionTypes: [...seenActionTypes].sort(), connection }));
+    res.end(JSON.stringify({ application:'zalo-recall-capture', repository:__dir, messages: messages.size, recalls: recalls.length, actionTypes: [...seenActionTypes].sort(), connection }));
   } else {
     res.writeHead(404); res.end("not found");
   }

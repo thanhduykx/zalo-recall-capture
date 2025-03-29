@@ -10,6 +10,7 @@ export const ZALO_HOST_PATTERN = '(^|\\.)(zalo\\.me|zaloapp\\.com|zadn\\.vn|zdn\
 export function validateMitmRecord(record) {
   if (!record || !['msg', 'recall'].includes(record.kind) || !record.data || typeof record.data !== 'object') return false;
   const identifier = value => typeof value === 'string' && /^\d{1,128}$/.test(value);
+  if (record.data.media != null && (typeof record.data.media !== 'object' || Array.isArray(record.data.media) || Object.entries(record.data.media).some(([key,value]) => !['oriUrl','hdUrl','normalUrl','url','stickerUrl','thumbUrl','thumb','href'].includes(key) || typeof value !== 'string' || value.length > 8192 || !value.startsWith('https://')))) return false;
   if (!Number.isSafeInteger(record.at) || record.at < 0 || record.at > 4102444800000 || !identifier(record.data.conversationId)) return false;
   if (record.kind === 'msg') return identifier(record.data.msgId) && identifier(record.data.fromUid) && identifier(record.data.toUid) &&
     typeof record.data.content === 'string' && record.data.content.length <= 8000 &&
@@ -68,7 +69,7 @@ export class MitmTransport {
             if (!ready) { ready = true; clearTimeout(timer); resolve(ca); }
           } else if (validateMitmRecord(record)) {
             // Only the normalized whitelist crosses into the archive, never raw envelopes.
-            const fields = record.kind === 'msg' ? ['msgId', 'fromUid', 'toUid', 'conversationId', 'msgType', 'content', 'ts', 'dName'] : ['type', 'msgIds', 'conversationId'];
+            const fields = record.kind === 'msg' ? ['msgId', 'fromUid', 'toUid', 'conversationId', 'msgType', 'content', 'ts', 'dName','media'] : ['type', 'msgIds', 'conversationId'];
             this.onRecord({ kind: record.kind, at: record.at, data: Object.fromEntries(fields.filter(field => Object.hasOwn(record.data, field)).map(field => [field, record.data[field]])) });
           }
         }

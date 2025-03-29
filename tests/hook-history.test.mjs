@@ -22,3 +22,16 @@ test('records an already recalled message by ID when history is first loaded', (
   assert.equal(records.filter(record => record.kind === 'msg').length, 1);
   assert(!history[0].data.originalText, 'A recall placeholder is not an original');
 });
+test('captures a resolved sticker component asset for an ID-only sticker message',()=>{
+  const records=[],timers=[];
+  const store={getState:()=>({conversations:{alls:{'42':{messages:[{msgId:'55',msgType:4,message:{id:7,catId:9},fromUid:'8'}]}}}}),subscribe(){},dispatch(){}};
+  const root={'__reactFiber$fixture':{memoizedProps:{store}}};
+  const sticker={'__reactFiber$fixture':{memoizedProps:{sticker:{id:7,stickerWebpUrl:'https://sticker.zdn.vn/fixture.webp'}}}};
+  const document={body:{},querySelectorAll:selector=>selector==='*'?[root]:selector==='[class*="sticker"]'?[sticker]:[]};
+  const context={document,location:{href:'file:///fixture/index.html'},window:{__zcap:raw=>records.push(JSON.parse(raw))},setTimeout(callback){timers.push(callback);return 1;},setInterval(){},MutationObserver:class{observe(){}}};
+  vm.runInNewContext(fs.readFileSync(new URL('../hook.js',import.meta.url),'utf8'),context);
+  for(const callback of timers.slice())callback();
+  const rendered=records.find(record=>record.kind==='msg'&&record.data.media?.url);
+  assert.equal(rendered?.data.msgId,'55');
+  assert.equal(rendered?.data.media.url,'https://sticker.zdn.vn/fixture.webp');
+});

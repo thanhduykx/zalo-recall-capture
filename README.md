@@ -12,6 +12,33 @@ Ghi lại tin nhắn đã quan sát trong ứng dụng **Zalo PC** và giữ b�
 
 ## Dashboard mới
 
+### Cửa sổ app và chạy cùng Windows
+
+Có hai cách xem cùng một kho: dashboard web và cửa sổ **Zalo Recall** không có thanh tab/địa chỉ. Cửa sổ app dùng Microsoft Edge đã cài, chưa phải một EXE native độc lập; đóng cửa sổ vẫn giữ agent chạy nền.
+
+Sau khi có một đường pipe hoạt động, cài shortcut và chạy nền khi đăng nhập Windows:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-desktop.ps1 -ZaloExe 'C:\duong-dan\Zalo.exe' -RunAtLogon
+powershell -NoProfile -ExecutionPolicy Bypass -File .\start-desktop.ps1
+```
+
+Thay đường dẫn bằng EXE **đã kiểm thử pipe thành công**, hoặc EXE bản sao runtime đã tạo ở phần bên dưới. Bản gốc 26.11.20 chặn pipe thì không dùng đường dẫn bản gốc cho launcher này. Cấu hình được lưu riêng trên từng máy tại `data/desktop-settings.json`; launcher xác minh hash bản sao trước khi khởi động. Không chép đường dẫn máy khác vào cấu hình.
+
+- Shortcut **Zalo Recall** trên Desktop mở cửa sổ app và tự khởi động agent nếu cần.
+- `-RunAtLogon` thêm shortcut vào Startup của tài khoản Windows hiện tại, thay task cũ của tool nếu có; không cần Administrator. Mặc định chạy nền, không mở app/web khi đăng nhập.
+- Thêm `-OpenAtLogon` lúc cài nếu muốn cửa sổ app cũng tự hiện. Không có tham số này, chỉ mở app khi bấm shortcut.
+- Muốn chỉ chạy nền ngay: `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-desktop.ps1 -NoWindow`.
+- Web vẫn ở `http://localhost:9333`; cửa sổ app và web dùng cùng agent/kho dữ liệu.
+- Tắt chạy cùng Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall-autostart.ps1`. Shortcut Desktop vẫn giữ để mở thủ công.
+- Khi chuyển thư mục công cụ, đổi bản Zalo hoặc bản sao bị thay đổi, cần kiểm tra lại và cài lại shortcut. Chạy nền không làm bản Zalo chặn pipe tự tương thích. Chế độ này không tự thêm CA hay chạy MITM có tin cậy CA ngầm.
+
+### Ảnh và sticker
+
+Ảnh đã lưu dạng JPEG XL được chuyển sang PNG khi xem. Tin ảnh/sticker hiện trực tiếp trong kho tin và danh sách thu hồi, có liên kết mở lớn. Với sticker chỉ có `id/catId`, mở lại chat trong Zalo PC để hook đọc URL tệp mà component sticker đã tải. Tool không tự suy đoán URL từ ID; nếu thiếu tệp thì hiển thị lý do. GIF/WebP được hỗ trợ nếu Zalo cung cấp tệp đó; chưa tái tạo animation từ sprite sheet.
+
+Đã kiểm tra một ảnh JXL thật đã lưu trả về PNG hợp lệ, 7 phần tử ảnh trong kho giải mã được trên trình duyệt, và 3 sticker thật hiển thị sau khi mở chat. Có thêm kiểm tra component fixture và UI để phòng hồi quy. Media đã hết hạn, mất cache hoặc chưa được Zalo giải mã vẫn có thể không tải được. MITM hỗ trợ trường URL ảnh/sticker trong envelope được hỗ trợ; không đọc được metadata chỉ tồn tại trong renderer như đường pipe.
+
 - Điều hướng riêng cho tin thu hồi, kho tin nhắn và media; hỗ trợ màn hình nhỏ và sáng/tối.
 - Lọc tin **Có bản gốc / Thiếu bản gốc / Chỉ có preview**, tìm nhanh và sao chép nội dung.
 - Tách số bản ghi của phiên hiện tại khỏi tổng kho, không tính preview sidebar vào số bản gốc.

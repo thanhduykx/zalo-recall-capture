@@ -27,6 +27,12 @@ class ProjectCaTests(unittest.TestCase):
 
 
 class MitmWireTests(unittest.TestCase):
+    def test_media_only_photo_is_exported_without_including_arbitrary_fields(self):
+        records=project_messages({'data':{'msgs':[{'msgId':'123','uidFrom':'7','idTo':'0','msgType':'chat.photo','content':{'oriUrl':'https://photo.zdn.vn/fixture.jxl','authToken':'secret-fixture'}}]}})
+        self.assertEqual(records[0]['data']['content'],'')
+        self.assertEqual(records[0]['data']['media']['oriUrl'],'https://photo.zdn.vn/fixture.jxl')
+        self.assertNotIn('secret-fixture',json.dumps(records))
+
     @classmethod
     def setUpClass(cls):
         cls.vectors = json.loads((Path(__file__).parent / 'fixtures/mitm-wire.json').read_text('utf-8'))
