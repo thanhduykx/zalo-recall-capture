@@ -34,4 +34,11 @@ if (-not $ready) {
   }
 }
 if (-not $ready) { throw 'Khong ket noi duoc Zalo PC. Xem data\agent.err.log va data\zalo-pipe.log; ban goc co the chan pipe.' }
+$trayScript=Join-Path $here 'tray.ps1'
+$trayPattern=[regex]::Escape($trayScript)
+$existingTray=Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match $trayPattern }
+if(-not $existingTray){
+  $powershell=Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  Start-Process -FilePath $powershell -ArgumentList "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$trayScript`" -ViewerPort $port" -WindowStyle Hidden
+}
 if (-not $NoWindow) { & (Join-Path $here 'open-app.ps1') -ViewerPort $port }

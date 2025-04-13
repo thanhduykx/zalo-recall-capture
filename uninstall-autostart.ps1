@@ -5,4 +5,6 @@ Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Startup')) 'Z
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $here 'cdp-startup.ps1')
 Stop-ZcapAgent -Repository $here
+$trayScript=Join-Path $here 'tray.ps1'
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object {$_.CommandLine -match [regex]::Escape($trayScript)} | ForEach-Object {Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue}
 Write-Host "[+] Da go task 'ZaloRecallCapture' va dung agent. Zalo van chay binh thuong o lan khoi dong sau." -ForegroundColor Green

@@ -30,6 +30,8 @@ Thay đường dẫn bằng EXE **đã kiểm thử pipe thành công**, hoặc 
 - Thêm `-OpenAtLogon` lúc cài nếu muốn cửa sổ app cũng tự hiện. Không có tham số này, chỉ mở app khi bấm shortcut.
 - Muốn chỉ chạy nền ngay: `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-desktop.ps1 -NoWindow`.
 - Web vẫn ở `http://localhost:9333`; cửa sổ app và web dùng cùng agent/kho dữ liệu.
+- Biểu tượng **Zalo Recall** xuất hiện trong khay hệ thống cạnh đồng hồ (có thể nằm trong nút mũi tên `^`). Bấm trái để mở app; chuột phải để mở app/web, xem trạng thái agent hoặc thoát riêng biểu tượng. Thoát biểu tượng không dừng lưu tin nền. Windows quyết định icon nằm ngoài hay trong vùng ẩn; có thể kéo icon ra cạnh đồng hồ.
+- Icon mới do AI tạo: bong bóng chat xanh ngọc mềm, vòng lụa và điểm sáng. Dùng chung cho khay, shortcut Desktop và app/web; file ICO có các kích thước 16–256 px. Mỗi thư mục công cụ chỉ chạy một tiến trình tray, mở app nhiều lần không tạo icon trùng.
 - Tắt chạy cùng Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall-autostart.ps1`. Shortcut Desktop vẫn giữ để mở thủ công.
 - Khi chuyển thư mục công cụ, đổi bản Zalo hoặc bản sao bị thay đổi, cần kiểm tra lại và cài lại shortcut. Chạy nền không làm bản Zalo chặn pipe tự tương thích. Chế độ này không tự thêm CA hay chạy MITM có tin cậy CA ngầm.
 
