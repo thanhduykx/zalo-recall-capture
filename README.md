@@ -8,7 +8,7 @@ Ghi lại tin nhắn đã quan sát trong ứng dụng **Zalo PC** và giữ b�
 
 **Tin mã hóa đầu cuối và lịch sử:** đường CDP đọc kho tin sau xử lý của Zalo, dùng bộ giải mã của chính ứng dụng thay vì CA. Đã chạy bản sao riêng của Zalo Windows 26.11.20 qua pipe, hook hoạt động và nhận 13 bản ghi sau khi người dùng mở chat họ xác nhận có mã hóa đầu cuối. Chưa thử gửi/thu hồi trong chat mã hóa đó. Việc đọc được kho tin không được diễn giải thành giải mã độc lập giao thức E2EE.
 
-![Dashboard mới với dữ liệu minh họa, không phải tin nhắn thật](assets/dashboard-light.png)
+![Dashboard gọn với dữ liệu minh họa, không phải tin nhắn thật](assets/dashboard-compact.png)
 
 ## Dashboard mới
 
@@ -43,7 +43,9 @@ Thay đường dẫn bằng EXE **đã kiểm thử pipe thành công**, hoặc 
 
 - Điều hướng riêng cho tin thu hồi, kho tin nhắn và media; hỗ trợ màn hình nhỏ và sáng/tối.
 - Lọc tin **Có bản gốc / Thiếu bản gốc / Chỉ có preview**, tìm nhanh và sao chép nội dung.
-- Tách số bản ghi của phiên hiện tại khỏi tổng kho, không tính preview sidebar vào số bản gốc.
+- Đã bỏ các ô thống kê và banner lớn để ưu tiên nội dung tin. Trạng thái kết nối chỉ còn một dòng nhỏ.
+- Badge đỏ **Mới** và dấu đếm cạnh mục Tin thu hồi cho biết mục chưa xem. Bấm tin hoặc nút **Đã xem tất cả** để bỏ badge. Tin được nạp về sau vẫn hiện mới; làm mới trang không tự đánh dấu đã xem.
+- Trạng thái đã xem lưu trong localStorage của trình duyệt/profile app hiện tại, không đồng bộ giữa các profile hoặc `localhost` và `127.0.0.1`. Lần đầu mở coi các mục trong kho là chưa xem; badge “Mới” mang nghĩa chưa xem ở profile này.
 - Phân biệt proxy sẵn sàng với đang nhận tin, hiển thị lỗi có nút thử lại và giữ dữ liệu đang xem khi yêu cầu lỗi.
 - Tìm kiếm chống phản hồi cũ ghi đè kết quả mới, media có nút xem thêm, điều khiển dùng được bằng bàn phím.
 

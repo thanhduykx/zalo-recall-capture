@@ -58,12 +58,22 @@ try {
   assert.equal(await unavailablePage.locator('#list h3').textContent(),'Chưa mở được kho dữ liệu');
   await unavailablePage.close();fail=false;
   pass('initial agent failure has a useful error state instead of an endless loader');
-  assert.equal(await page.locator('#stat-recovered').textContent(),'1');
+  assert.equal(await page.locator('.stats, .stat-card').count(),0);
+  assert((await page.locator('.card').first().boundingBox()).y < 300, 'Content should appear near the top, without statistic panels');
+  assert.equal(await page.locator('.new-badge').count(),3);
+  assert.equal(await page.locator('#unread-count').textContent(),'3');
+  await page.locator('.new-badge').first().click();
+  assert.equal(await page.locator('.new-badge').count(),2);
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelectorAll('.card').length===3);
+  await page.locator('#auto').uncheck();
+  assert.equal(await page.locator('.new-badge').count(),2);
+  pass('statistics removed; unread badges persist after marking an item and reloading');
   assert.equal(await page.locator('#list img').count(),0);
   assert.equal(await page.evaluate(()=>window.fixtureInjected),undefined);
   pass('separates originals, missing items and previews; escapes captured HTML');
   events[0].items[0].text = 'Mình đã nhận được tài liệu. Hẹn bạn lúc 9 giờ sáng mai nhé.';
-  for(const [filter,expected] of [['recovered','Có bản gốc'],['missing','Thiếu bản gốc'],['preview','Preview sidebar']]) {
+  for(const [filter,expected] of [['recovered','Bản gốc'],['missing','Thiếu bản gốc'],['preview','Xem trước']]) {
     await page.locator('#recall-filter').selectOption(filter);
     assert.equal(await page.locator('.card').count(),1);
     assert((await page.locator('.card').innerText()).includes(expected));
@@ -107,6 +117,14 @@ try {
   assert.equal(await page.locator('.message-media img').count(),2);
   assert.equal(await page.locator('.message-media.sticker img').getAttribute('src'),origin+'/cache?f=fixture-sticker.webp');
   pass('images and stickers render inside recalled-message cards');
+  assert.equal(await page.locator('.new-badge').count(),4);
+  await page.locator('#mark-all-read').click();
+  assert.equal(await page.locator('.new-badge').count(),0);
+  assert.equal(await page.locator('#unread-count').isVisible(),false);
+  await page.locator('#refresh').click();
+  await page.waitForFunction(()=>document.querySelector('#list').getAttribute('aria-busy')==='false');
+  assert.equal(await page.locator('.new-badge').count(),0);
+  pass('new arrivals get unread badges; mark all stays read after refresh');
   await page.locator('[data-tab=media]').click();await page.waitForFunction(()=>document.querySelectorAll('.media-cell').length===2);
   await page.locator('#load-more').click();await page.waitForFunction(()=>document.querySelectorAll('.media-cell').length===3);
   assert.equal(await page.locator('#more').isVisible(),false);
