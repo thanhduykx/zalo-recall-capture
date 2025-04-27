@@ -111,12 +111,14 @@ try {
   await page.locator('#refresh').click();await page.waitForFunction(()=>document.querySelector('#status-text').textContent.includes('Proxy sẵn sàng'));
   assert((await page.locator('#status-text').textContent()).includes('Chưa nhận được tin'));
   pass('proxy readiness is distinct from message capture');
-  events.push({at:timestamp,type:'DIFF_RECALL',items:[{msgId:'31',fromName:'Sticker fixture',ts:timestamp,recovered:true,text:'',media:'/cache?f=fixture-sticker.webp',mediaKind:'sticker'},{msgId:'32',fromName:'Photo fixture',ts:timestamp,recovered:true,text:'',media:'media/photo.png',mediaKind:'image'}]});
+  events.push({at:timestamp,type:'DIFF_RECALL',items:[{msgId:'31',fromName:'Sticker fixture',ts:timestamp,recovered:true,text:'{"id":46669,"catId":11984,"type":7}',media:'/cache?f=fixture-sticker.webp',mediaKind:'sticker'},{msgId:'32',fromName:'Photo fixture',ts:timestamp,recovered:true,text:'',media:'media/photo.png',mediaKind:'image'}]});
   await page.locator('[data-tab=recall]').click();
   await page.waitForSelector('.message-media.sticker img');
   assert.equal(await page.locator('.message-media img').count(),2);
   assert.equal(await page.locator('.message-media.sticker img').getAttribute('src'),origin+'/cache?f=fixture-sticker.webp');
-  pass('images and stickers render inside recalled-message cards');
+  assert(!(await page.locator('#list').innerText()).includes('catId'));
+  assert.equal(await page.locator('.card').filter({has:page.locator('.sticker')}).locator('[data-copy]').count(),0);
+  pass('images and stickers render without technical metadata or a metadata copy button');
   assert.equal(await page.locator('.new-badge').count(),4);
   await page.locator('#mark-all-read').click();
   assert.equal(await page.locator('.new-badge').count(),0);
