@@ -14,7 +14,7 @@ export function validateMitmRecord(record) {
   if (!Number.isSafeInteger(record.at) || record.at < 0 || record.at > 4102444800000 || !identifier(record.data.conversationId)) return false;
   if (record.kind === 'msg') return identifier(record.data.msgId) && identifier(record.data.fromUid) && identifier(record.data.toUid) &&
     typeof record.data.content === 'string' && record.data.content.length <= 8000 &&
-    Number.isSafeInteger(record.data.ts) && record.data.ts >= 0 && record.data.ts <= 4102444800000 &&
+    (record.data.ts === null || (Number.isSafeInteger(record.data.ts) && record.data.ts >= 0 && record.data.ts <= 4102444800000)) &&
     typeof record.data.dName === 'string' && record.data.dName.length <= 512 &&
     ((typeof record.data.msgType === 'string' && record.data.msgType.length <= 128) || Number.isSafeInteger(record.data.msgType));
   return record.data.type === 'MITM_RECALL' && Array.isArray(record.data.msgIds) && record.data.msgIds.length > 0 && record.data.msgIds.length <= 100 && record.data.msgIds.every(identifier);

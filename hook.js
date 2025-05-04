@@ -87,7 +87,7 @@
       toUid: m.toUid != null ? String(m.toUid) : undefined,
       conversationId: String(convId),
       msgType: m.msgType,
-      ts: m.serverTime || m.sendDttm || m.localDttm,
+      ts: m.serverTime || m.sendDttm,
       dName: m.dName,
       content: trim(c),
       media,
@@ -178,7 +178,7 @@
           if (!empty) send("msg", pack(m, convId));
           // History can contain a recall before this run. Preserve the ID so the
           // agent can join a disk-stored or subsequently observed original.
-          if (m.msgType === MSG_UNDO) send("recall", { type: "HISTORY_RECALL", msgIds: [id], conversationId: String(convId) });
+          if (m.msgType === MSG_UNDO) send("recall", { type: "HISTORY_RECALL", msgIds: [id], conversationId: String(convId), sentAt:m.serverTime || m.sendDttm });
         } else if (!p.empty && empty) {
           // content disappeared in place => recall / delete-for-everyone
           send("recall", { type: "DIFF_RECALL", msgIds: [id], conversationId: String(convId), newMsgType: m.msgType, prevMsgType: p.t });
@@ -338,7 +338,7 @@
       send("hook-status", "msg-store-not-found");
       return;
     }
-    const HOOK_VERSION = 7; // bump when hook.js changes so a re-inject re-scans/re-subscribes
+    const HOOK_VERSION = 8; // bump when hook.js changes so a re-inject re-scans/re-subscribes
     if (store.__zcapMsgHooked && store.__zcapVersion === HOOK_VERSION) return "already";
     store.__zcapMsgHooked = true;
     store.__zcapVersion = HOOK_VERSION;

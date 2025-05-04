@@ -46,6 +46,7 @@ Thay đường dẫn bằng EXE **đã kiểm thử pipe thành công**, hoặc 
 - Đã bỏ các ô thống kê và banner lớn để ưu tiên nội dung tin. Trạng thái kết nối chỉ còn một dòng nhỏ.
 - Badge đỏ **Mới** và dấu đếm cạnh mục Tin thu hồi cho biết mục chưa xem. Bấm tin hoặc nút **Đã xem tất cả** để bỏ badge. Tin được nạp về sau vẫn hiện mới; làm mới trang không tự đánh dấu đã xem.
 - Trạng thái đã xem lưu trong localStorage của trình duyệt/profile app hiện tại, không đồng bộ giữa các profile hoặc `localhost` và `127.0.0.1`. Lần đầu mở coi các mục trong kho là chưa xem; badge “Mới” mang nghĩa chưa xem ở profile này.
+- Thời gian hiển thị theo Việt Nam (UTC+7), có giây. Kho tin nhắn xếp mới nhất theo giờ gửi đã xác thực; tin thu hồi xếp theo lúc công cụ ghi nhận thu hồi, không đảo thứ tự file. Tin đã thu hồi khi tải lịch sử dùng giờ gửi nếu có và ghi rõ “Tin cũ”; nếu thiếu giờ thì nằm cuối và báo chưa rõ, không lấy giờ tải lại/cache làm giờ gửi hay giờ thu hồi. Giờ ghi nhận có thể khác giờ thu hồi trên máy chủ nếu kết nối chậm hoặc mất mạng.
 - Phân biệt proxy sẵn sàng với đang nhận tin, hiển thị lỗi có nút thử lại và giữ dữ liệu đang xem khi yêu cầu lỗi.
 - Tìm kiếm chống phản hồi cũ ghi đè kết quả mới, media có nút xem thêm, điều khiển dùng được bằng bàn phím.
 

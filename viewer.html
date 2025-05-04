@@ -60,7 +60,7 @@
 const $ = id => document.getElementById(id);
 const number = value => Number(value || 0).toLocaleString('vi-VN');
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const formatDate = timestamp => {const value = Number(timestamp); if (!value) return 'Không rõ thời gian'; const date = new Date(value > 1e12 ? value : value * 1000); return Number.isNaN(date.valueOf()) ? 'Không rõ thời gian' : date.toLocaleString('vi-VN', {day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});};
+const formatDate = timestamp => {const value = Number(timestamp); if (!value) return 'Không rõ thời gian'; const date = new Date(value < 1e11 ? value * 1000 : value); return Number.isNaN(date.valueOf()) ? 'Không rõ thời gian' : date.toLocaleString('vi-VN', {day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'Asia/Ho_Chi_Minh'});};
 const labels = {recall:['Tin thu hồi','Đối chiếu bản gốc theo ID; preview sidebar được hiển thị riêng.'],archive:['Kho tin nhắn','Tìm trong nội dung công cụ đã lưu qua các phiên.'],media:['Ảnh & media','Các tệp còn trong bộ nhớ đệm Zalo trên máy này.']};
 let tab = 'recall', queries = {recall:'',archive:'',media:''}, controller, sequence = 0, busy = false, debounce, toastTimer;
 let recallRows = [], copyTexts = [], mediaItems = [], mediaTotal = 0;
@@ -94,6 +94,14 @@ function showConnection(stats) {
 }
 function rowState(item) {return item.source === 'sidebar' ? 'preview' : item.recovered ? 'recovered' : 'missing';}
 function empty(title, description, action) {return '<div class="empty"><div class="empty-icon" aria-hidden="true">↶</div><h3>'+escapeHtml(title)+'</h3><p>'+escapeHtml(description)+'</p>'+(action ? '<button type="button" class="primary" data-open-archive>Đến kho tin nhắn</button>' : '')+'</div>';}
+function cardTime(item,event) {
+  if(!event) return 'Gửi '+formatDate(item.ts);
+  if(event.type === 'HISTORY_RECALL') {
+    const sent = item.ts || event.sentAt;
+    return sent ? 'Tin cũ · Gửi '+formatDate(sent) : 'Tin cũ · Chưa rõ thời gian';
+  }
+  return 'Ghi nhận thu hồi '+formatDate(event.at);
+}
 function card(item, event, index, archive) {
   const state = archive ? (item.recalled ? 'recovered' : 'saved') : rowState(item); const name = item.fromName || item.from || item.fromUid || 'Chưa rõ người gửi';
   const badge = state === 'recovered' ? 'Bản gốc' : state === 'preview' ? 'Xem trước' : state === 'missing' ? 'Thiếu bản gốc' : 'Đã lưu';
@@ -106,7 +114,7 @@ function card(item, event, index, archive) {
   const unread = !!event && !seenRecalls.has(key);
   const readButton = unread ? '<button type="button" class="new-badge" data-read="'+escapeHtml(key)+'" aria-label="Đánh dấu tin đã xem">Mới</button>' : '';
   return `<article class="card ${state === 'missing' ? 'missing-card ' : ''}${unread ? 'unread-card' : ''}" ${key ? 'data-recall-key="'+escapeHtml(key)+'"' : ''}>
-    <div class="card-top"><div class="sender"><span class="avatar" aria-hidden="true">${escapeHtml(Array.from(String(name))[0] || '?')}</span><div><strong>${escapeHtml(name)}</strong><div class="time">${escapeHtml(formatDate(item.ts || event?.at))}</div></div></div><div class="card-badges">${readButton}<span class="badge ${state === 'recovered' ? 'good' : state === 'missing' ? 'warn' : 'preview'}">${badge}</span></div></div>
+    <div class="card-top"><div class="sender"><span class="avatar" aria-hidden="true">${escapeHtml(Array.from(String(name))[0] || '?')}</span><div><strong>${escapeHtml(name)}</strong><div class="time">${escapeHtml(cardTime(item,event))}</div></div></div><div class="card-badges">${readButton}<span class="badge ${state === 'recovered' ? 'good' : state === 'missing' ? 'warn' : 'preview'}">${badge}</span></div></div>
     ${body}${renderMessageMedia(item,media)}<div class="card-bottom"><span title="${escapeHtml(origin)}">${state === 'preview' ? 'Bản xem trước có thể bị cắt ngắn.' : ''}</span>${copy}</div></article>`;
 }
 function displayText(item) {

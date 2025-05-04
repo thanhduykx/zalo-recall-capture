@@ -12,8 +12,8 @@ for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.
 const timestamp = 1796342400000;
 const attack = '<img src=x onerror="window.fixtureInjected=true">';
 const events = [
-  {at:timestamp,type:'DIFF_RECALL',items:[{msgId:'11',fromName:'Minh An · Dữ liệu thử',ts:timestamp,text:'Nội dung đã lưu trước khi thu hồi. '+attack,recovered:true}]},
-  {at:timestamp,type:'HISTORY_RECALL',items:[{msgId:'12',fromName:'Gia Linh · Dữ liệu thử',ts:timestamp,recovered:false}]},
+  {at:timestamp,type:'DIFF_RECALL',items:[{msgId:'11',fromName:'Minh An · Dữ liệu thử',ts:timestamp-3600000,text:'Nội dung đã lưu trước khi thu hồi. '+attack,recovered:true}]},
+  {at:timestamp+3600000,type:'HISTORY_RECALL',items:[{msgId:'12',fromName:'Gia Linh · Dữ liệu thử',ts:null,recovered:false}]},
   {at:timestamp,type:'SIDEBAR_RECALL',items:[{fromName:'Hội thoại thử nghiệm',ts:timestamp,text:'Một phần nội dung xem trước…',source:'sidebar',recovered:true}]},
 ];
 let fail = false;
@@ -45,7 +45,7 @@ let passed = 0;
 function pass(label) {passed++;console.log('PASS: '+label);}
 try {
   browser = await chromium.launch({channel:'msedge',headless:true});
-  const context = await browser.newContext({viewport:{width:1440,height:1000},permissions:['clipboard-read','clipboard-write'],colorScheme:'light'});
+  const context = await browser.newContext({viewport:{width:1440,height:1000},permissions:['clipboard-read','clipboard-write'],colorScheme:'light',timezoneId:'UTC'});
   const page = await context.newPage();
   const errors = [];page.on('pageerror',error=>errors.push(error.message));
   await page.goto(origin);
@@ -69,6 +69,11 @@ try {
   await page.locator('#auto').uncheck();
   assert.equal(await page.locator('.new-badge').count(),2);
   pass('statistics removed; unread badges persist after marking an item and reloading');
+  const vietnamTime=new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date(timestamp));
+  assert((await page.locator('.card').first().locator('.time').textContent()).includes(vietnamTime));
+  assert((await page.locator('.card').first().locator('.time').textContent()).startsWith('Ghi nhận thu hồi'));
+  assert.equal(await page.locator('.card').nth(1).locator('.time').textContent(),'Tin cũ · Chưa rõ thời gian');
+  pass('recall observation and unknown history times are distinct; Vietnam time stays correct in a UTC browser');
   assert.equal(await page.locator('#list img').count(),0);
   assert.equal(await page.evaluate(()=>window.fixtureInjected),undefined);
   pass('separates originals, missing items and previews; escapes captured HTML');
