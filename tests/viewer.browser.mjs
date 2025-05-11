@@ -113,7 +113,7 @@ try {
   fail=false;await page.locator('#retry').click();await page.locator('#error').waitFor({state:'hidden'});
   pass('visible request errors and successful retry');
   connection={transport:'mitm',state:'connected',capturedThisRun:0,httpsResponses:24,decodedFrames:0};
-  await page.locator('#refresh').click();await page.waitForFunction(()=>document.querySelector('#status-text').textContent.includes('Proxy sẵn sàng'));
+  await page.locator('#refresh').click();await page.waitForFunction(()=>document.querySelector('#status-text').textContent.includes('Kết nối sẵn sàng'));
   assert((await page.locator('#status-text').textContent()).includes('Chưa nhận được tin'));
   pass('proxy readiness is distinct from message capture');
   events.push({at:timestamp,type:'DIFF_RECALL',items:[{msgId:'31',fromName:'Sticker fixture',ts:timestamp,recovered:true,text:'{"id":46669,"catId":11984,"type":7}',media:'/cache?f=fixture-sticker.webp',mediaKind:'sticker'},{msgId:'32',fromName:'Photo fixture',ts:timestamp,recovered:true,text:'',media:'media/photo.png',mediaKind:'image'}]});

@@ -38,4 +38,4 @@ foreach ($d in $dirs) {
     }
 }
 
-Write-Host "[+] Don dep thanh cong! Thu muc data/ da sach se, khong con du lieu ca nhan." -ForegroundColor Green
+Write-Host "[+] Da don log tin nhan, media va cache. Cau hinh, profile app va CA (neu co) khong thuoc lenh don nay; khong chia se data/." -ForegroundColor Green
