@@ -46,7 +46,7 @@ Thay đường dẫn bằng EXE phù hợp trên máy của bạn. Nếu đang d
 
 ## Dùng dashboard
 
-- **Tin thu hồi:** xem bản gốc đã lưu; badge đỏ **Mới** là mục chưa xem. Bấm tin hoặc **Đã xem tất cả** để bỏ badge.
+- **Tin thu hồi:** xem bản gốc đã lưu; badge đỏ **Mới** là mục chưa xem. Nút **✓ Đã đọc tất cả** luôn nằm cạnh bộ lọc, đánh dấu toàn bộ mục đã nạp kể cả mục ngoài bộ lọc. Không cần bấm từng tin; nút bị vô hiệu hóa khi tất cả đã đọc.
 - **Kho tin nhắn:** tìm theo nội dung/người gửi; ảnh và sticker hiện trực tiếp nếu đã có tệp.
 - **Ảnh & media:** xem cache còn trên máy, lọc loại tệp và tải thêm.
 - Bản xem trước ở sidebar được ghi rõ, có thể bị cắt ngắn hoặc trùng tin. Không tính nó là bản gốc đầy đủ.
@@ -66,6 +66,14 @@ Các chế độ nâng cao có thể thêm **CA tạm vào Trusted Root của t�
 Công cụ chỉ có bản gốc nếu đã quan sát hoặc tìm thấy trong nguồn còn lưu. Tin mất khỏi mọi nguồn, tệp hết hạn hoặc thiếu khóa phù hợp có thể không khôi phục được. Mở được dashboard không chứng minh thu hồi thành công; cần đối chiếu cùng ID với nội dung thử do bạn kiểm soát.
 
 ## Cập nhật và kiểm tra
+
+Trong app/web, chọn **Cập nhật** ở góc trên → **Kiểm tra bản mới** được thực hiện tự động trong hộp thoại → nếu có bản mới, chọn **Cập nhật và mở lại**. Chỉ thao tác kiểm tra không cài bản mới.
+
+Cập nhật trực tiếp hiện hỗ trợ bản **git clone**, nhánh `main` sạch, có Git/Node/npm và đã cấu hình Desktop với kết nối pipe. Công cụ lấy nhánh main từ đúng repository chính thức, chỉ gộp tiến tới (fast-forward), không reset mã hay xóa `data/`. Có thay đổi/commit riêng, bản tải ZIP hoặc chế độ kết nối khác thì cần cập nhật thủ công. Không tự tin cậy CA hay thay đổi chế độ kết nối khi cập nhật.
+
+Khi bạn chọn cài bản mới, mã được cập nhật, thư viện được cài với script vòng đời bị tắt, rồi agent/Zalo được mở lại. App sẽ tự tải lại khi kết nối sẵn sàng. Cần mạng và quyền ghi thư mục; nếu bước cài thư viện hoặc mở lại thất bại, hộp thoại báo chưa hoàn tất và có thể cần mở lại bằng shortcut. Không có rollback tự động; dữ liệu `data/` được giữ lại. Trạng thái cập nhật nằm ở `data/app-update.json`.
+
+Nếu muốn cập nhật thủ công:
 
 ```powershell
 git pull --ff-only

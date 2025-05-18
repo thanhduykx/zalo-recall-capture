@@ -17,6 +17,7 @@ const events = [
   {at:timestamp,type:'SIDEBAR_RECALL',items:[{fromName:'Hội thoại thử nghiệm',ts:timestamp,text:'Một phần nội dung xem trước…',source:'sidebar',recovered:true}]},
 ];
 let fail = false;
+let updateAvailable=true,updateStarted=false;
 let connection = {transport:'pipe',state:'connected',capturedThisRun:12,hookInstalled:true,zaloVersion:'26.11.20'};
 const server = http.createServer(async (request,response) => {
   const url = new URL(request.url,'http://localhost');
@@ -25,7 +26,10 @@ const server = http.createServer(async (request,response) => {
   if (url.pathname === '/cache') {response.writeHead(200,{'content-type':'image/svg+xml'});response.end('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><rect width="240" height="240" fill="#e1f3ed"/><circle cx="120" cy="105" r="55" fill="#08796c"/><text x="120" y="200" text-anchor="middle" fill="#172d32" font-size="20">MEDIA TEST</text></svg>');return;}
   if (fail) {response.writeHead(503);response.end();return;}
   let payload;
-  if (url.pathname === '/api/stats') payload = {messages:128,recalls:3,connection};
+  if(url.pathname==='/api/update/status')payload={token:'synthetic-ui-token',phase:'idle'};
+  else if(url.pathname==='/api/update/check')payload={available:updateAvailable,current:'1234567',latest:'7654321',target:'7'.repeat(40),behind:2};
+  else if(url.pathname==='/api/update/apply'){updateStarted=true;payload={started:true};}
+  else if (url.pathname === '/api/stats') payload = {messages:128,recalls:3,connection};
   else if (url.pathname === '/api/recalled') payload = {stats:{messages:128,recalls:3},recalls:events};
   else if (url.pathname === '/api/search') {
     const query = url.searchParams.get('q') || '';
@@ -51,6 +55,16 @@ try {
   await page.goto(origin);
   await page.waitForFunction(() => document.querySelectorAll('.card').length === 3);
   await page.locator('#auto').uncheck();
+  assert.equal(await page.locator('#mark-all-read').isVisible(),true);
+  assert((await page.locator('#mark-all-read').textContent()).includes('Đã đọc tất cả'));
+  await page.locator('#check-update').click();
+  await page.locator('#apply-update').waitFor({state:'visible'});
+  assert((await page.locator('#update-message').textContent()).includes('7654321'));
+  assert.equal(updateStarted,false,'Checking does not install an update');
+  await page.locator('#close-update').click();updateAvailable=false;
+  await page.locator('#check-update').click();await page.waitForFunction(()=>document.querySelector('#update-message').textContent.includes('mới nhất'));
+  assert.equal(await page.locator('#apply-update').isVisible(),false);await page.locator('#close-update').click();
+  pass('clear mark-all-read control and in-app update check with a separate installation action');
   fail=true;
   const unavailablePage=await context.newPage();
   await unavailablePage.goto(origin);

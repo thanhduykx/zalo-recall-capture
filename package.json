@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node capture-agent.mjs",
-    "test": "node --test tests/cdp-pipe.test.mjs tests/runtime-copy.test.mjs tests/mitm-transport.test.mjs tests/hook-history.test.mjs tests/recall-originals.test.mjs tests/message-media.test.mjs tests/message-time.test.mjs tests/local-http.test.mjs tests/publication-audit.test.mjs",
+    "test": "node --test tests/cdp-pipe.test.mjs tests/runtime-copy.test.mjs tests/mitm-transport.test.mjs tests/hook-history.test.mjs tests/recall-originals.test.mjs tests/message-media.test.mjs tests/message-time.test.mjs tests/local-http.test.mjs tests/publication-audit.test.mjs tests/app-update.test.mjs",
     "test:mitm": "python -m unittest discover -s tests -p test_mitm_wire.py",
     "test:mitm-startup": "powershell -NoProfile -ExecutionPolicy Bypass -File tests/mitm-startup.Tests.ps1",
     "test:ui": "node tests/viewer.browser.mjs",

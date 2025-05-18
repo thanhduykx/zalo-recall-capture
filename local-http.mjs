@@ -5,7 +5,7 @@ export function boundedInteger(value, fallback, maximum) {
   if (!Number.isInteger(number) || number < 0) return fallback;
   return Math.min(number,maximum);
 }
-export function protectLocalHandler(handler) {
+export function protectLocalHandler(handler,{postPaths=[]}={}) {
   return async (request,response) => {
     response.setHeader('X-Content-Type-Options','nosniff');
     response.setHeader('Referrer-Policy','no-referrer');
@@ -19,13 +19,16 @@ export function protectLocalHandler(handler) {
       if (request.headers.origin && !allowed.has(new URL(request.headers.origin).host.toLowerCase())) return reject(403,'Local access only');
       if (request.headers.origin && new URL(request.headers.origin).protocol !== 'http:') return reject(403,'Local access only');
       if (request.headers['sec-fetch-site'] === 'cross-site') return reject(403,'Local access only');
-      if (!['GET','HEAD'].includes(request.method)) return reject(405,'Method not allowed');
+      if (!['GET','HEAD'].includes(request.method)) {
+        if(request.method!=='POST'||!postPaths.includes(request.url))return reject(405,'Method not allowed');
+        if(!request.headers.origin || request.headers['content-type']!=='application/json')return reject(403,'Same-origin JSON request required');
+      }
       if (!request.url?.startsWith('/') || request.url.startsWith('//')) return reject(400,'Invalid request');
       decodeURIComponent(request.url); // Reject malformed escapes before routing.
       await handler(request,response);
     } catch(error) {
       if(response.headersSent) response.destroy();
-      else reject(error instanceof URIError || error instanceof TypeError ? 400 : 500,'Request could not be processed');
+      else reject(error instanceof URIError || error instanceof TypeError || error instanceof SyntaxError ? 400 : 500,'Request could not be processed');
     }
   };
 }

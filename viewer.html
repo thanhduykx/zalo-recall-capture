@@ -20,6 +20,7 @@
 
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.workspace{padding:24px 32px;max-width:1280px;margin:0 auto}.topbar h1{font-size:23px;margin:0}.topbar{margin-bottom:10px}.connection{border:0;background:transparent;padding:0;margin-bottom:18px;display:flex;align-items:center;gap:14px;border-radius:0}.connection-title{font-size:12px;font-weight:500;color:var(--muted)}.connection details{margin:0;padding:0;position:relative;font-size:11px}.connection .diagnostics{position:absolute;top:20px;right:0;width:250px;z-index:5;background:var(--surface);border:1px solid var(--line);padding:12px;border-radius:10px;box-shadow:var(--shadow)}.toolbar{margin:0 0 14px}.sidebar{padding-top:24px;gap:24px}.brand small{display:none}.help-link{margin-top:auto;color:var(--muted);font-size:12px;padding:12px}.cards{gap:10px}.card{padding:14px 16px;box-shadow:none}.message{margin:10px 0;font-size:14px;line-height:1.6}.card-bottom{padding-top:8px;border:0;min-height:24px}.card-badges{display:flex;align-items:center;gap:7px;flex-shrink:0}.new-badge,.unread-count{background:#d92d45;color:#fff;font-size:10px;font-weight:700;border:0;border-radius:99px;padding:2px 8px;min-height:0;line-height:1.7}.new-badge:hover{background:#b91c35}.unread-count{margin-left:auto;min-width:22px;text-align:center}.unread-card{border-left:3px solid #d92d45}.copy{min-height:28px;padding:2px 7px}.nav button{font-size:13px}.top-actions button{min-height:36px;padding:6px 10px}.top-actions .icon-button{width:36px}.avatar{width:30px;height:30px}.sender strong{font-size:13px}
 @media(max-width:700px){.workspace{padding:16px}.topbar{gap:10px}.topbar h1{font-size:21px}.top-actions{width:auto;margin-left:auto;gap:5px}.auto{font-size:11px}.auto input{width:17px;height:17px}.nav button{font-size:11px;gap:4px}.unread-count{font-size:9px;min-width:16px;padding:1px 5px;margin-left:1px}.sidebar{padding-top:14px;gap:10px}.help-link{display:none}.connection{margin-bottom:14px;flex-wrap:wrap;gap:7px}.card{padding:12px}.card-badges{gap:4px}.badge{padding:2px 6px;font-size:9px}.new-badge{font-size:9px;padding:2px 6px}}
+dialog{color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:24px;max-width:min(460px,calc(100% - 32px));box-shadow:0 20px 80px #0003}dialog::backdrop{background:#08171d66}dialog h2{margin:0;font-size:19px}.update-note{font-size:12px;color:var(--muted)}.update-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}#mark-all-read{white-space:nowrap;font-size:12px}
 </style>
 </head>
 <body>
@@ -36,7 +37,7 @@
 </aside>
 <main class="workspace" id="content" tabindex="-1">
   <header class="topbar"><h1 id="section-title">Tin thu hồi</h1>
-  <div class="top-actions"><label class="auto"><input type="checkbox" id="auto" checked>Tự làm mới</label><button type="button" id="mark-all-read" hidden>Đã xem tất cả</button><button type="button" id="refresh" aria-label="Làm mới" title="Làm mới">↻</button><button type="button" class="icon-button" id="theme" aria-label="Chuyển giao diện tối" title="Đổi sáng / tối">◐</button></div></header>
+  <div class="top-actions"><label class="auto"><input type="checkbox" id="auto" checked>Tự làm mới</label><button type="button" id="check-update" title="Kiểm tra và cài bản mới">Cập nhật</button><button type="button" id="refresh" aria-label="Làm mới" title="Làm mới">↻</button><button type="button" class="icon-button" id="theme" aria-label="Chuyển giao diện tối" title="Đổi sáng / tối">◐</button></div></header>
   <section class="connection" id="connection" aria-label="Kết nối Zalo PC" data-state="waiting">
     <div class="connection-top"><div><div class="connection-title" id="connection-title" role="status"><span class="status-dot" aria-hidden="true"></span><span id="status-text">Đang kiểm tra kết nối…</span></div><p class="connection-description sr-only" id="connection-description">Đợi phản hồi từ agent cục bộ.</p></div><span class="badge" id="transport" hidden>Zalo PC</span></div>
     <details><summary>Chi tiết kết nối</summary><div class="diagnostics" id="diagnostics">Chưa có dữ liệu chẩn đoán.</div></details>
@@ -45,6 +46,7 @@
     <p id="section-description" class="sr-only">Tin thu hồi đã ghi nhận.</p>
     <div class="toolbar"><div class="search"><input type="search" id="query" aria-label="Tìm nội dung hoặc người gửi" placeholder="Tìm nội dung hoặc người gửi…" autocomplete="off"><button type="button" class="clear" id="clear" aria-label="Xóa từ khóa" hidden>×</button></div>
     <select id="recall-filter" class="select" aria-label="Lọc trạng thái thu hồi"><option value="all">Tất cả trạng thái</option><option value="recovered">Có bản gốc</option><option value="missing">Thiếu bản gốc</option><option value="preview">Chỉ có preview</option></select>
+    <button type="button" id="mark-all-read">✓ Đã đọc tất cả</button>
     <select id="media-filter" class="select" aria-label="Lọc loại media" hidden><option value="">Tất cả media</option><option value="image">Ảnh</option><option value="video">Video</option><option value="file">Tệp khác</option></select></div>
     <div id="error" class="notice error" role="alert" hidden><span id="error-text"></span><button type="button" id="retry">Thử lại</button></div>
     <div class="section-meta sr-only"><span id="result-count" role="status">Đang tải dữ liệu…</span><span id="updated">Chưa cập nhật</span></div>
@@ -54,6 +56,7 @@
 
 </main>
 </div>
+<dialog id="update-dialog" aria-labelledby="update-title"><h2 id="update-title">Cập nhật Zalo Recall</h2><p id="update-message" role="status">Đang kiểm tra bản mới…</p><p class="update-note">Dữ liệu tin nhắn được giữ lại. Khi cài bản mới, kết nối Zalo sẽ được mở lại. Hãy hoàn tất việc đang làm trước khi cập nhật.</p><div class="update-actions"><button type="button" id="close-update">Đóng</button><button type="button" id="apply-update" class="primary" hidden>Cập nhật và mở lại</button></div></dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <script>
 'use strict';
@@ -68,10 +71,10 @@ let recallRows = [], copyTexts = [], mediaItems = [], mediaTotal = 0;
 let seenRecalls = new Set();
 try {const saved = JSON.parse(localStorage.getItem('zcap-seen-recalls-v1') || '[]'); if(Array.isArray(saved)) seenRecalls = new Set(saved.filter(key => typeof key === 'string'));} catch {}
 function recallKey(item,event) {return JSON.stringify([event.type,event.at,event.conversationId || '',item.msgId || '',item.source || '',item.msgId ? '' : event.items.indexOf(item)]);}
-function updateUnread() {const count = recallRows.filter(({item,event}) => !seenRecalls.has(recallKey(item,event))).length; $('unread-count').textContent = count > 99 ? '99+' : String(count); $('unread-count').hidden = !count; $('unread-count').setAttribute('aria-label',count+' tin chưa xem'); $('mark-all-read').hidden = tab !== 'recall' || !count;}
+function updateUnread() {const count = recallRows.filter(({item,event}) => !seenRecalls.has(recallKey(item,event))).length; $('unread-count').textContent = count > 99 ? '99+' : String(count); $('unread-count').hidden = !count; $('unread-count').setAttribute('aria-label',count+' tin chưa xem'); $('mark-all-read').hidden = tab !== 'recall'; $('mark-all-read').disabled = !count; $('mark-all-read').title = count ? 'Đánh dấu tất cả tin thu hồi đã đọc, kể cả mục ngoài bộ lọc' : 'Tất cả tin đã được đọc';}
 function persistSeen() {try {localStorage.setItem('zcap-seen-recalls-v1', JSON.stringify([...seenRecalls]));} catch {notify('Không lưu được trạng thái đã xem trong trình duyệt này.');}}
 function markSeen(key) {seenRecalls.add(key); persistSeen(); document.querySelectorAll('[data-recall-key]').forEach(card => {if(card.dataset.recallKey === key) {card.classList.remove('unread-card'); card.querySelector('[data-read]')?.remove();}}); updateUnread();}
-$('mark-all-read').addEventListener('click',() => {for(const {item,event} of recallRows) seenRecalls.add(recallKey(item,event)); persistSeen(); renderRecall();});
+$('mark-all-read').addEventListener('click',() => {for(const {item,event} of recallRows) seenRecalls.add(recallKey(item,event)); persistSeen(); renderRecall(); notify('Đã đánh dấu tất cả tin thu hồi đã đọc.');});
 window.addEventListener('storage',event => {if(event.key === 'zcap-seen-recalls-v1') {try {const keys=JSON.parse(event.newValue || '[]'); if(Array.isArray(keys)) seenRecalls = new Set(keys.filter(key => typeof key === 'string')); if(tab === 'recall') renderRecall(); else updateUnread();} catch {}}});
 
 function applyTheme(theme) {document.documentElement.dataset.theme = theme; $('theme').setAttribute('aria-label', theme === 'dark' ? 'Chuyển giao diện sáng' : 'Chuyển giao diện tối');}
@@ -160,6 +163,37 @@ $('query').addEventListener('input',search); $('query').addEventListener('keydow
 $('recall-filter').addEventListener('change',renderRecall); $('media-filter').addEventListener('change',() => load()); $('refresh').addEventListener('click',() => load()); $('retry').addEventListener('click',() => load()); $('load-more').addEventListener('click',() => load({more:true}));
 $('list').addEventListener('click',async event => {const readCard = event.target.closest('[data-recall-key]'); if(readCard) markSeen(readCard.dataset.recallKey); const copy = event.target.closest('[data-copy]'); if(copy) {try {await navigator.clipboard.writeText(copyTexts[Number(copy.dataset.copy)] || ''); notify('Đã sao chép nội dung.');} catch {notify('Không sao chép được. Bạn có thể chọn và sao chép nội dung tin.');}} if(event.target.closest('[data-open-archive]')) setTab('archive');});
 $('list').addEventListener('error',event => {if(event.target.tagName === 'IMG') {event.target.hidden = true; const note=event.target.closest('.message-media')?.querySelector('.media-unavailable'); if(note) note.hidden=false;}},true);
+let updateTarget=null, updateRequestToken=null, updating=false;
+async function updateRequest(endpoint,input={}) {
+  if(!updateRequestToken){const status=await readJson('/api/update/status',AbortSignal.timeout(8000)); updateRequestToken=status.token;}
+  const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-Zcap-Update-Token':updateRequestToken},body:JSON.stringify(input),signal:AbortSignal.timeout(60000)});
+  const payload=await response.json();if(!response.ok)throw new Error(payload.error || 'Chưa thực hiện được cập nhật.');return payload;
+}
+$('check-update').addEventListener('click',async()=>{
+  $('update-dialog').showModal();$('apply-update').hidden=true;$('update-message').textContent='Đang kiểm tra bản mới…';updateTarget=null;
+  try{const result=await updateRequest('/api/update/check');
+    if(result.available){updateTarget=result.target;$('update-message').textContent='Có bản mới '+result.latest+' · '+result.behind+' thay đổi. Bản hiện tại: '+result.current+'.';$('apply-update').hidden=false;}
+    else $('update-message').textContent='Bạn đang dùng bản mới nhất'+(result.current?' · '+result.current:'')+'.';
+  }catch(error){$('update-message').textContent=error.message;}
+});
+$('close-update').addEventListener('click',()=>{if(!updating)$('update-dialog').close();});
+$('update-dialog').addEventListener('cancel',event=>{if(updating)event.preventDefault();});
+$('apply-update').addEventListener('click',async()=>{
+  if(!updateTarget||updating)return;updating=true;$('apply-update').disabled=true;$('close-update').disabled=true;
+  try{
+    await updateRequest('/api/update/apply',{target:updateTarget});
+    for(let attempt=0;attempt<150;attempt++){
+      await new Promise(resolve=>setTimeout(resolve,2000));
+      try{const status=await readJson('/api/update/status',AbortSignal.timeout(3000));
+        $('update-message').textContent=status.message||'Đang cập nhật…';
+        if(status.phase==='complete'){location.reload();return;}
+        if(status.phase==='error')throw new Error(status.message);
+      }catch(error){if(error.message && !/fetch|network|timeout|abort|HTTP/i.test(error.message))throw error; $('update-message').textContent='Đang đợi ứng dụng kết nối lại…';}
+    }
+    throw new Error('Cập nhật mất nhiều thời gian. Mở lại app bằng shortcut để kiểm tra.');
+  }catch(error){$('update-message').textContent=error.message;}
+  finally{updating=false;$('apply-update').disabled=false;$('close-update').disabled=false;$('apply-update').hidden=true;}
+});
 load(); setInterval(() => {if($('auto').checked && !document.hidden && tab !== 'media') load({automatic:true});},4000);
 </script>
 </body>
