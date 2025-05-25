@@ -5,7 +5,7 @@
  * (field `message` = text, `msgType` 1 = text, `fromUid` "0" = you). Incoming messages,
  * edits and recalls all mutate that store, which then emits generic ITEM/LIST_CHANGED.
  *
- * Strategy: find that store, subscribe, and on each (debounced) change scan the loaded
+ * Strategy: find that store, subscribe, and on each change scan the loaded
  * messages. Keep a per-msgId snapshot. A message whose content goes from non-empty to
  * empty / "[Tin nhắn đã thu hồi]" (object stays in place) == a RECALL ("thu hồi") or
  * delete-for-everyone. We already captured the original, so it is preserved.
@@ -45,7 +45,7 @@
     return out;
   }
 
-  const PLACEHOLDER = /thu h[ồo]i|đã được thu hồi|tin nhắn đã thu/i;
+  const PLACEHOLDER = /^\s*[\[(]?(?:tin nhắn (?:đã (?:được )?)?|đã (?:được )?)?thu h[ồo]i[\])\s.]*$/i;
   function contentOf(m) {
     const c = m.message !== undefined ? m.message : (m.content !== undefined ? m.content : m.body);
     return c;
@@ -66,7 +66,7 @@
 
   // Extract media/file URLs so recalled media can be re-downloaded & kept.
   function mediaUrls(m) {
-    const msg = m && m.message;
+    const msg = m && contentOf(m);
     if (!msg || typeof msg !== "object") return undefined;
     const u = {};
     const rendered = renderedMedia.get(String(m.msgId));
@@ -132,14 +132,16 @@
   // from disk by the agent and filled live. Never overwritten with empty content.
   const originals = (window.__zcapOriginals = window.__zcapOriginals || new Map());
   function rememberOriginal(m) {
-    const id = String(m.msgId);
-    const c = contentOf(m);
-    if (isEmpty(c)) return;
-    if (!originals.has(id)) originals.set(id, { content: typeof c === "string" ? c : asStr(c), dName: m.dName, msgType: m.msgType, fromUid: m.fromUid != null ? String(m.fromUid) : undefined });
+    const id = String(m.msgId), c = contentOf(m);
+    if (isEmpty(c) || m.msgType === 20) return;
+    const text = typeof c === 'string' ? c : c.title || c.text || c.caption || '';
+    const media = mediaUrls(m);
+    const previous = originals.get(id);
+    originals.set(id,{content:text || previous?.content || '',hasMedia:!!media || !!previous?.hasMedia,mediaKind:c?.catId != null ? 'sticker' : 'image',dName:m.dName,msgType:m.msgType,fromUid:m.fromUid != null ? String(m.fromUid) : undefined});
   }
   // Agent calls this to merge disk-stored originals into the page.
   window.__zcapSeed = function (obj) {
-    try { let n = 0; for (const id in obj) { if (!originals.has(id) && obj[id] && obj[id].content) { originals.set(id, obj[id]); n++; } } if (n) scheduleEnhance(); return originals.size; } catch (e) { return -1; }
+    try { for (const id in obj) if (obj[id] && (obj[id].content || obj[id].hasMedia)) originals.set(id,obj[id]); scheduleEnhance(); return originals.size; } catch {return -1;}
   };
 
   const MSG_UNDO = 20; // learned from the bundle/runtime (props.data.msgType === 20 on recalled)
@@ -157,7 +159,7 @@
       // last id — so we cannot skip purely on sig. We cheaply hash content of last 60 msgs.
       let contentSig = "";
       const from = Math.max(0, msgs.length - 120);
-      for (let i = from; i < msgs.length; i++) { const m = msgs[i]; if (m) contentSig += m.msgId + "=" + (isEmpty(contentOf(m)) ? 0 : 1) + ";"; }
+      for (let i = from; i < msgs.length; i++) { const m = msgs[i]; if (m) contentSig += m.msgId + ':' + m.msgType + '=' + asStr(contentOf(m)).slice(0,MAX_STR) + ';'; }
       const fullSig = sig + "|" + contentSig;
       if (convSig.get(convId) === fullSig) continue;
       convSig.set(convId, fullSig);
@@ -178,7 +180,7 @@
           if (!empty) send("msg", pack(m, convId));
           // History can contain a recall before this run. Preserve the ID so the
           // agent can join a disk-stored or subsequently observed original.
-          if (m.msgType === MSG_UNDO) send("recall", { type: "HISTORY_RECALL", msgIds: [id], conversationId: String(convId), sentAt:m.serverTime || m.sendDttm });
+          if (m.msgType === MSG_UNDO) send("recall", { type: "HISTORY_RECALL", msgIds: [id], conversationId: String(convId), sentAt:m.serverTime || m.sendDttm,fromUid:m.fromUid != null ? String(m.fromUid) : undefined,dName:m.dName });
         } else if (!p.empty && empty) {
           // content disappeared in place => recall / delete-for-everyone
           send("recall", { type: "DIFF_RECALL", msgIds: [id], conversationId: String(convId), newMsgType: m.msgType, prevMsgType: p.t });
@@ -218,26 +220,57 @@
       "background:rgba(45,212,191,.16);border:1px solid rgba(45,212,191,.5);color:#0b7a6e;" +
       "font-style:normal;font-size:13px;line-height:1.4;white-space:pre-wrap;word-break:break-word;max-width:420px}" +
       ".zcap-restored b{font-style:normal;opacity:.7;margin-right:4px}" +
+      ".zcap-restored-media{display:block;max-width:min(260px,100%);max-height:260px;object-fit:contain;margin-top:6px;border-radius:8px}" +
+      ".zcap-restored-media.sticker{max-width:180px;max-height:180px;background:transparent}" +
       ".zcap-none{color:#b45309;background:rgba(245,158,11,.12);border-color:rgba(245,158,11,.4)}";
     (document.head || document.documentElement).appendChild(st);
   }
   function enhance() {
     injectStyle();
-    const spans = document.querySelectorAll("span.undo-message:not([data-zcap])");
-    spans.forEach((s) => {
-      s.setAttribute("data-zcap", "1");
+    const spans = document.querySelectorAll('span.undo-message');
+    spans.forEach(s => {
       const id = msgIdOfUndoSpan(s);
-      if (!id) { s.removeAttribute("data-zcap"); return; } // fiber not ready; retry later
-      const o = originals.get(id);
-      const box = document.createElement("span");
-      if (o && o.content) { box.className = "zcap-restored"; box.innerHTML = ""; box.appendChild(document.createTextNode("🔓 " + o.content)); }
-      else { box.className = "zcap-restored zcap-none"; box.textContent = "🔓 (không có bản gốc — thu hồi trước khi bật công cụ)"; }
-      // place the restored text on its own line after the placeholder
+      if (!id) return;
+      const o = originals.get(String(id));
+      const signature = JSON.stringify([id,o?.content || '',!!o?.hasMedia,o?.mediaKind,o?.mediaUrl || '',o?.mediaFallbackUrl || '',o?.mediaPort || 0]);
+      if (s.getAttribute('data-zcap') === signature) return;
+      s.setAttribute('data-zcap',signature);
       const host = s.parentElement || s;
-      host.appendChild(document.createElement("br"));
+      for (const old of host.querySelectorAll('.zcap-restored')) if(old.dataset.messageId === String(id)) old.remove();
+      const box = document.createElement('span'); box.dataset.messageId=String(id);
+      box.className = 'zcap-restored';box.style.display='block';
+      if(o?.content) box.appendChild(document.createTextNode('🔓 '+o.content));
+      if(o?.hasMedia&&['image','sticker'].includes(o.mediaKind)) {
+        const image=document.createElement('img');
+        image.className='zcap-restored-media'+(o.mediaKind==='sticker'?' sticker':'');
+        image.alt=o.mediaKind==='sticker'?'Sticker đã thu hồi':'Ảnh đã thu hồi';
+        image.loading='lazy';image.referrerPolicy='no-referrer';
+        const allowedUrl=value=>{
+          try{
+            const url=new URL(value);
+            if(url.username||url.password||url.search||url.hash)return '';
+            if(url.protocol==='http:'&&url.hostname==='127.0.0.1'&&url.port===String(o.mediaPort)&&/^[a-f0-9]{64}$/.test(o.mediaToken||'')&&url.pathname.startsWith('/inline-media/'+o.mediaToken+'/')&&/^\/inline-media\/[a-f0-9]{64}\/[\w.-]+$/.test(url.pathname))return url.href;
+            if(url.protocol==='https:'&&['zalo.me','zaloapp.com','zadn.vn','zdn.vn','z-cdn.me'].some(domain=>url.hostname===domain||url.hostname.endsWith('.'+domain)))return url.href;
+          }catch{}
+          return '';
+        };
+        const local=allowedUrl(o.mediaUrl), fallback=allowedUrl(o.mediaFallbackUrl);
+        if(local){
+          image.src=local;
+          image.onerror=()=>{image.onerror=null;if(fallback)image.src=fallback;else image.replaceWith(document.createTextNode('Không tải được tệp media đã lưu.'));};
+          box.appendChild(image);
+        }else if(fallback){image.src=fallback;box.appendChild(image);}
+        else box.appendChild(document.createTextNode(o.mediaKind==='sticker'?'Sticker đã thu hồi':'Ảnh đã thu hồi'));
+      }else if(o?.hasMedia){
+        box.appendChild(document.createTextNode(o.mediaKind==='video'?'Video đã ghi nhận trong kho.':'Tệp đã ghi nhận trong kho.'));
+      }
+      if(o?.content||o?.hasMedia) {
+        // Recovered content is rendered in the same recalled-message bubble.
+      } else {box.className+=' zcap-none';box.textContent='Chưa tìm thấy bản gốc trong kho.';}
       host.appendChild(box);
     });
   }
+
   // ---- GLOBAL sidebar recall detection (covers unopened conversations) --------
   // Each .conv-item shows the last-message preview in span.inline and the name in
   // .truncate. We snapshot each conversation's preview; when it flips to the recall
@@ -273,7 +306,7 @@
       const isPlaceholder = PLACEHOLDER.test(preview);
       if (isPlaceholder) {
         const prior = sidebarPrev.get(cid);
-        if (prior && !PLACEHOLDER.test(prior)) {
+        if (prior && !PLACEHOLDER.test(prior) && !/^(?:Bạn:\s*)?(?:Hình ảnh|Ảnh|Sticker|Nhãn dán|Video)$/i.test(prior)) {
           const key = cid + "\\u0000" + prior;
           if (!sidebarReported.has(key)) {
             sidebarReported.add(key);
@@ -303,7 +336,7 @@
           if (!content || content.catId == null || String(content.id) !== String(sticker.id)) continue;
           if (renderedMedia.get(messageId) === url) continue;
           renderedMedia.set(messageId, url);
-          send('msg',pack(loaded.message,loaded.conversationId));
+          rememberOriginal(loaded.message); send('msg',pack(loaded.message,loaded.conversationId));
         }
         break;
       }
@@ -318,7 +351,7 @@
       if (renderedMedia.get(String(id)) === url) continue;
       renderedMedia.set(String(id),url);
       if (renderedMedia.size > 4000) renderedMedia.delete(renderedMedia.keys().next().value);
-      send('msg', pack(loaded.message, loaded.conversationId));
+      rememberOriginal(loaded.message); send('msg', pack(loaded.message, loaded.conversationId));
     }
   }
   function scheduleEnhance() { if (!enhTimer) enhTimer = setTimeout(() => { enhTimer = null; try { collectRenderedMedia(); enhance(); scanSidebar(); } catch (e) {} }, 120); }
@@ -338,7 +371,7 @@
       send("hook-status", "msg-store-not-found");
       return;
     }
-    const HOOK_VERSION = 8; // bump when hook.js changes so a re-inject re-scans/re-subscribes
+    const HOOK_VERSION = 10; // bump when hook.js changes so a re-inject re-scans/re-subscribes
     if (store.__zcapMsgHooked && store.__zcapVersion === HOOK_VERSION) return "already";
     store.__zcapMsgHooked = true;
     store.__zcapVersion = HOOK_VERSION;
@@ -347,7 +380,7 @@
 
     let timer = null;
     const run = () => { timer = null; try { scan(store); } catch (e) { send("error", "scan:" + (e && e.message)); } };
-    store.subscribe(() => { if (!timer) timer = setTimeout(run, 250); });
+    store.subscribe(run); // Capture the original synchronously before a fast recall replaces it.
     scan(store);        // initial snapshot of already-loaded messages
     startOverlay();     // start showing recovered originals inside Zalo
     send("hook-status", "installed-v3-overlay");

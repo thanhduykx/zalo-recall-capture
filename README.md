@@ -48,6 +48,7 @@ Thay đường dẫn bằng EXE phù hợp trên máy của bạn. Nếu đang d
 
 - **Tin thu hồi:** xem bản gốc đã lưu; badge đỏ **Mới** là mục chưa xem. Nút **✓ Đã đọc tất cả** luôn nằm cạnh bộ lọc, đánh dấu toàn bộ mục đã nạp kể cả mục ngoài bộ lọc. Không cần bấm từng tin; nút bị vô hiệu hóa khi tất cả đã đọc.
 - **Kho tin nhắn:** tìm theo nội dung/người gửi; ảnh và sticker hiện trực tiếp nếu đã có tệp.
+- Khi Zalo đã tải và công cụ lưu được ảnh/sticker trước lúc thu hồi, bản xem lại cũng hiển thị media ngay trong bong bóng tin thu hồi ở Zalo PC. Nếu tệp không còn hoặc nguồn không tải được, dashboard vẫn là nơi xem bản đã lưu (nếu có).
 - **Ảnh & media:** xem cache còn trên máy, lọc loại tệp và tải thêm.
 - Bản xem trước ở sidebar được ghi rõ, có thể bị cắt ngắn hoặc trùng tin. Không tính nó là bản gốc đầy đủ.
 - Trạng thái đã xem lưu riêng theo trình duyệt/profile app; không đồng bộ giữa profile hoặc `localhost` và `127.0.0.1`.

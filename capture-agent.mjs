@@ -23,6 +23,7 @@ import { timestampMs, sentTime, recallTimeline, newestFirst } from './message-ti
 import {protectLocalHandler,boundedInteger,streamLocalFile} from './local-http.mjs';
 import {randomBytes} from 'node:crypto';
 import {inspectUpdate,readUpdateState,writeUpdateState,launchUpdateWorker,UpdateError} from './app-update.mjs';
+import {CdpMessageObserver} from './cdp-messages.mjs';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 // Port resolution: env var wins, then the port published by start/autostart.ps1, then 9222.
@@ -142,7 +143,7 @@ async function downloadMedia(rec) {
     const file = id.replace(/[^a-zA-Z0-9_-]/g, '_') + storedMediaExtension(url, res.headers.get("content-type") || "");
     fs.writeFileSync(path.join(MEDIA_DIR, file), buf);
     const m = messages.get(id);
-    if (m) { m.mediaLocal = "media/" + file; msgStream.write(JSON.stringify(m) + "\n"); }
+    if (m) { m.mediaLocal = "media/" + file; msgStream.write(JSON.stringify(m) + "\n"); scheduleOriginalSeeds(); }
     log(`media saved: ${file} (${(buf.length / 1024).toFixed(0)}KB)`);
   } catch (e) { log(`media ${id} download failed`); }
   finally { clearTimeout(to); if (!messages.get(id)?.mediaLocal) downloadedMedia.delete(id); }
@@ -199,7 +200,7 @@ const recallStream = fs.createWriteStream(RECALLS_LOG, { flags: "a" });
 function log(...a) { console.log(new Date().toISOString().slice(11, 19), ...a); }
 
 // ---------- record handlers -------------------------------------------------
-const PLACEHOLDER_RE = /thu h[ồo]i|đã được thu hồi|tin nhắn đã/i;
+const PLACEHOLDER_RE = /^\s*[\[(]?(?:tin nhắn (?:đã (?:được )?)?|đã (?:được )?)?thu h[ồo]i[\])\s.]*$/i;
 function isEmptyContent(c) {
   if (c == null) return true;
   if (typeof c === "string") return c.trim() === "" || PLACEHOLDER_RE.test(c);
@@ -212,6 +213,7 @@ function isEmptyContent(c) {
 function onMessage(rec) {
   if (!rec || !rec.msgId) return;
   connection.capturedThisRun++;
+  scheduleOriginalSeeds();
   noteName(rec.fromUid, rec.dName);
   const prev = messages.get(rec.msgId);
   // Preserve the first captured ORIGINAL: if we already have real content and the new
@@ -246,7 +248,7 @@ function onRecall(rec) {
   const originals = msgIds.map((id) => {
     const m = messages.get(id);
     return m && (!isEmptyContent(extractText(m)) || (m.msgType !== 20 && mediaView(m).media)) ? { msgId: id, fromUid: m.fromUid, toUid: m.toUid, msgType: m.msgType, ts: m.ts, dName: m.dName, content: m.content, full: m.full, media:m.media, mediaLocal:m.mediaLocal }
-             : { msgId: id, missing: true };
+             : { msgId: id, missing: true, fromUid:rec.fromUid, dName:rec.dName, ts:timestampMs(rec.sentAt) };
   });
   const entry = { at: rec._at || Date.now(), sentAt:timestampMs(rec.sentAt), type: rec.type, conversationId: rec.conversationId, msgIds, originals, rawAction: rec.action };
   recalls.push(entry);
@@ -254,6 +256,7 @@ function onRecall(rec) {
   recallStream.write(JSON.stringify(entry) + "\n");
   // Loading old history must not emit a burst of new-message desktop alerts.
   if (rec.type === 'HISTORY_RECALL') return;
+  scheduleOriginalSeeds();
   const found = originals.filter((o) => !o.missing).length;
   log(`RECALL (${rec.type}) ids=${msgIds.length} original-content-found=${found}`);
   // desktop notification with the recovered original (if any)
@@ -277,13 +280,15 @@ function handleRecord(obj) {
 
 // ---------- minimal CDP client ---------------------------------------------
 class CDP {
-  constructor(wsUrl, targetId, label) {
+  constructor(wsUrl, targetId, label, targetType='page') {
     this.wsUrl = wsUrl; this.targetId = targetId; this.label = label;
     this.id = 0; this.pending = new Map(); this.ws = null; this.alive = false;
+    this.targetType=targetType;this.socketIds=new Set();this.wireCounts={};
+    this.wire=new CdpMessageObserver(handleRecord,counts=>{for(const [key,value]of Object.entries(counts)){connection[key]=(connection[key]||0)+value-(this.wireCounts[key]||0);}this.wireCounts=counts;});
   }
   connect() {
     if (pipeBrowser) {
-      return pipeBrowser.attach(this.targetId, message => this._onMsg(JSON.stringify(message)), () => { this.alive = false; })
+      return pipeBrowser.attach(this.targetId, message => this._onMsg(JSON.stringify(message)), () => { this.alive = false; this.wire.clear();this.socketIds.clear(); })
         .then(sessionId => { this.sessionId = sessionId; this.alive = true; });
     }
     return new Promise((resolve, reject) => {
@@ -291,12 +296,20 @@ class CDP {
       this.ws = ws;
       ws.addEventListener("open", () => { this.alive = true; resolve(); });
       ws.addEventListener("error", (e) => { if (!this.alive) reject(new Error("ws error")); });
-      ws.addEventListener("close", () => { this.alive = false; });
+      ws.addEventListener("close", () => { this.alive = false;this.wire.clear();this.socketIds.clear(); });
       ws.addEventListener("message", (ev) => this._onMsg(ev.data));
     });
   }
   _onMsg(raw) {
     let m; try { m = JSON.parse(raw); } catch { return; }
+    if(m.method==='Network.webSocketCreated'){
+      try{const url=new URL(m.params.url);if(['ws:','wss:'].includes(url.protocol)&&['zalo.me','zaloapp.com','zadn.vn','zdn.vn'].some(domain=>url.hostname===domain||url.hostname.endsWith('.'+domain)))this.socketIds.add(m.params.requestId);}catch{}
+    }
+    if(m.method==='Network.webSocketFrameReceived'&&this.socketIds.has(m.params.requestId)){
+      const frame=m.params.response;
+      if(frame?.opcode===2&&typeof frame.payloadData==='string'&&frame.payloadData.length<=6*1024*1024)this.wire.receive(m.params.requestId,Buffer.from(frame.payloadData,'base64'));
+    }
+    if(m.method==='Network.webSocketClosed'){this.socketIds.delete(m.params.requestId);this.wire.close(m.params.requestId);}
     if (m.id && this.pending.has(m.id)) {
       const { resolve, reject } = this.pending.get(m.id);
       this.pending.delete(m.id);
@@ -323,6 +336,8 @@ class CDP {
   }
   async setup() {
     await this.send("Runtime.enable");
+    await this.send('Network.enable').catch(()=>{});
+    if(this.targetType!=='page')return;
     await this.send("Page.enable").catch(() => {});
     await this.send("Runtime.addBinding", { name: "__zcap" });
     // re-inject on future document loads (reload / SPA re-mount)
@@ -349,6 +364,8 @@ class CDP {
 }
 
 // ---------- target discovery / attach loop ---------------------------------
+let originalSeedTimer=null;
+function scheduleOriginalSeeds(){if(originalSeedTimer)return;originalSeedTimer=setTimeout(()=>{originalSeedTimer=null;for(const cdp of attached.values())if(cdp.alive&&cdp.targetType==='page')cdp.seedOriginals().catch(()=>{});},150);}
 const attached = new Map(); // targetId -> CDP
 async function listTargets() {
   if (pipeBrowser) {
@@ -382,13 +399,13 @@ async function attachLoop() {
       connection.state = 'connected';
       if (lastErr) { log("CDP poll recovered"); lastErr = null; }
       if (!announced) { if (!pipeBrowser) await checkAppIsZalo(); log(`CDP up via ${TRANSPORT}; ${targets.length} targets`); announced = true; }
-      for (const t of targets) {
-        if (t.type !== "page") continue;
+      for (const t of targets.sort((a,b)=>Number(b.type==='page')-Number(a.type==='page'))) {
+        if (!['page','worker','shared_worker','service_worker'].includes(t.type)) continue;
         if (!t.webSocketDebuggerUrl) continue;
         if (attached.has(t.id)) { if (!attached.get(t.id).alive) attached.delete(t.id); else continue; }
         let label = 'renderer';
         try { label = path.basename(new URL(t.url).pathname).slice(0,40) || 'renderer'; } catch {}
-        const cdp = new CDP(t.webSocketDebuggerUrl, t.id, label);
+        const cdp = new CDP(t.webSocketDebuggerUrl, t.id, label,t.type);
         try { await cdp.connect(); await cdp.setup(); attached.set(t.id, cdp); log(`attached: ${label}`); }
         catch (e) { log(`attach failed ${label}:`, e.message); }
       }
@@ -404,7 +421,7 @@ async function attachLoop() {
 // ---------- viewer server ---------------------------------------------------
 function recalledView() {
   // newest first; join each recalled id with its captured original
-  const events = recalls.map((r) => ({
+  const events = recalls.filter(r=>r.type!=='SIDEBAR_RECALL'||!r.originals.every(o=>/^(?:Bạn:\s*)?(?:Hình ảnh|Ảnh|Sticker|Nhãn dán|Video)$/i.test(String(o.content||'').trim()))).map((r) => ({
     at: timestampMs(r.at), sentAt:timestampMs(r.sentAt), type: r.type, conversationId: r.conversationId,
     convName: r.convName,
     items: r.originals.map(o => resolveRecallOriginal(o, messages, candidate => !isEmptyContent(extractText(candidate)) || (candidate.msgType !== 20 && !!mediaView(candidate).media))).map((o) => ({
@@ -437,16 +454,21 @@ function searchArchive(q, limit) {
   return newestFirst(out,item=>item.ts).slice(0, limit || 300);
 }
 function buildSeed() {
-  // {msgId: {content, dName, fromUid}} for messages that have real text content.
+  // Seed text and media render sources so recalled items can be shown in Zalo.
   const out = {};
   let n = 0;
   for (const [id, m] of messages) {
     if (n >= 8000) break;
-    let text = null;
-    if (typeof m.content === "string" && m.content.trim() && !PLACEHOLDER_RE.test(m.content)) text = m.content;
-    else { const f = m.full || {}; const t = f.message || f.content || f.body; if (typeof t === "string" && t.trim() && !PLACEHOLDER_RE.test(t)) text = t; }
-    if (!text) continue;
-    out[id] = { content: text, dName: m.dName, fromUid: m.fromUid };
+    const text = textOfMsg(m);
+    const media = mediaView(m);
+    if (!text && !media.media) continue;
+    if (text && PLACEHOLDER_RE.test(text)) continue;
+    const localName = typeof m.mediaLocal === 'string' ? path.basename(m.mediaLocal) : '';
+    const localMediaUrl = /^[\w.-]+$/.test(localName) && ['image','sticker'].includes(media.mediaKind)
+      ? `http://127.0.0.1:${VIEWER_PORT}/inline-media/${inlineMediaToken}/${encodeURIComponent(localName)}`
+      : undefined;
+    const remoteMediaUrl = mediaCandidates(m).find(trustedMediaUrl);
+    out[id] = {content:typeof text === 'string' ? text : '',hasMedia:!!media.media,mediaKind:media.mediaKind,mediaPort:localMediaUrl?VIEWER_PORT:undefined,mediaToken:localMediaUrl?inlineMediaToken:undefined,mediaUrl:localMediaUrl || remoteMediaUrl,mediaFallbackUrl:localMediaUrl ? remoteMediaUrl : undefined,dName:m.dName,fromUid:m.fromUid};
     n++;
   }
   return out;
@@ -462,6 +484,12 @@ function extractText(o) {
 }
 
 const updateToken=randomBytes(32).toString('hex');
+const inlineMediaToken=randomBytes(32).toString('hex');
+function isAuthorizedInlineMediaRequest(request) {
+  if(request.method!=='GET')return false;
+  const match=/^\/inline-media\/([a-f0-9]{64})\/([\w.-]+)$/.exec(request.url||'');
+  return !!match&&match[1]===inlineMediaToken&&IMG_EXT.has(path.extname(match[2]).toLowerCase());
+}
 let updateOperation=false;
 const server = http.createServer(protectLocalHandler(async (req, res) => {
   if(req.url==='/api/update/status') {
@@ -509,6 +537,18 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     const limit = boundedInteger(u.searchParams.get("limit"),300,1000) || 300;
     res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ stats: { messages: messages.size, people: nameByUid.size }, results: searchArchive(q, limit) }));
+  } else if (req.url.startsWith("/inline-media/")) {
+    const match=/^\/inline-media\/([a-f0-9]{64})\/([\w.-]+)$/.exec(req.url);
+    const name=match?.[2]||'';
+    const fp=path.join(MEDIA_DIR,name);
+    if(match?.[1]===inlineMediaToken&&IMG_EXT.has(path.extname(name).toLowerCase())&&fs.existsSync(fp)) {
+      try {
+        const ext=path.extname(fp).toLowerCase();
+        const displayPath=ext==='.jxl'?await jxlToPng(fp,PNG_CACHE,1600):fp;
+        res.writeHead(200,{'content-type':ext==='.jxl'?'image/png':(CTYPE[ext]||'application/octet-stream'),'x-content-type-options':'nosniff','cache-control':'no-store'});
+        streamLocalFile(displayPath,res);
+      } catch {res.writeHead(422);res.end('Media could not be decoded');}
+    } else {res.writeHead(404);res.end('no media');}
   } else if (req.url.startsWith("/media/")) {
     const name = path.basename(decodeURIComponent(req.url.replace(/^\/media\//, "").split("?")[0]));
     const fp = path.join(MEDIA_DIR, name);
@@ -557,13 +597,15 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
   } else {
     res.writeHead(404); res.end("not found");
   }
-},{postPaths:['/api/update/check','/api/update/apply']}));
+},{postPaths:['/api/update/check','/api/update/apply'],allowCrossSiteGet:isAuthorizedInlineMediaRequest}));
 
 const VIEWER_HTML = fs.readFileSync(path.join(__dir, "viewer.html"), "utf8");
 
 // ---------- boot ------------------------------------------------------------
 loadExisting();
-try { buildMediaIndex(); } catch (e) { log("media index error: " + e.message); }
+// Start receiving before a potentially slow disk-cache scan; the first socket
+// handshake can otherwise pass while the synchronous index blocks startup.
+setTimeout(()=>{try{buildMediaIndex();}catch{log('media cache index unavailable');}},10000).unref();
 let mitmTransport = null;
 if (TRANSPORT === 'mitm') {
   mitmTransport = new MitmTransport({

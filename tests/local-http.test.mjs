@@ -33,3 +33,15 @@ test('update POST accepts only the explicit route with local Origin and JSON con
     assert.equal(await send({Origin:`http://127.0.0.1:${port}`,'Content-Type':'application/json'}),200);
   }finally{await new Promise(resolve=>server.close(resolve));}
 });
+test('cross-site image access is limited to one tokenized media route and Zalo origins',async()=>{
+  const token='a'.repeat(64),mediaPath=`/inline-media/${token}/image.webp`;
+  const server=http.createServer(protectLocalHandler(async(req,res)=>res.end('image'),{allowCrossSiteGet:req=>req.url===mediaPath}));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const port=server.address().port;
+  const get=(path,headers={})=>new Promise((resolve,reject)=>{const req=http.request({host:'127.0.0.1',port,path,headers},res=>{res.resume();res.on('end',()=>resolve(res.statusCode));});req.on('error',reject);req.end();});
+  try{
+    assert.equal(await get(mediaPath,{'Sec-Fetch-Site':'cross-site',Origin:'https://chat.zalo.me'}),200);
+    assert.equal(await get(mediaPath,{'Sec-Fetch-Site':'cross-site',Origin:'https://evil.example'}),403);
+    assert.equal(await get(`/inline-media/${'b'.repeat(64)}/image.webp`,{'Sec-Fetch-Site':'cross-site',Origin:'https://chat.zalo.me'}),403);
+    assert.equal(await get('/api/search',{'Sec-Fetch-Site':'cross-site',Origin:'https://chat.zalo.me'}),403);
+  }finally{await new Promise(resolve=>server.close(resolve));}
+});

@@ -5,7 +5,7 @@ export function boundedInteger(value, fallback, maximum) {
   if (!Number.isInteger(number) || number < 0) return fallback;
   return Math.min(number,maximum);
 }
-export function protectLocalHandler(handler,{postPaths=[]}={}) {
+export function protectLocalHandler(handler,{postPaths=[],allowCrossSiteGet=()=>false}={}) {
   return async (request,response) => {
     response.setHeader('X-Content-Type-Options','nosniff');
     response.setHeader('Referrer-Policy','no-referrer');
@@ -15,10 +15,14 @@ export function protectLocalHandler(handler,{postPaths=[]}={}) {
     try {
       const port=request.socket.localPort;
       const allowed=new Set([`127.0.0.1:${port}`,`localhost:${port}`]);
+      const crossSiteGet=request.method==='GET'&&allowCrossSiteGet(request);
       if (!allowed.has(request.headers.host?.toLowerCase())) return reject(403,'Local access only');
-      if (request.headers.origin && !allowed.has(new URL(request.headers.origin).host.toLowerCase())) return reject(403,'Local access only');
-      if (request.headers.origin && new URL(request.headers.origin).protocol !== 'http:') return reject(403,'Local access only');
-      if (request.headers['sec-fetch-site'] === 'cross-site') return reject(403,'Local access only');
+      if (request.headers.origin && !allowed.has(new URL(request.headers.origin).host.toLowerCase())) {
+        const origin=new URL(request.headers.origin);
+        if(!crossSiteGet||origin.protocol!=='https:'||!['zalo.me','zaloapp.com','zadn.vn','zdn.vn'].some(domain=>origin.hostname===domain||origin.hostname.endsWith('.'+domain))) return reject(403,'Local access only');
+      }
+      if (request.headers.origin && !crossSiteGet && new URL(request.headers.origin).protocol !== 'http:') return reject(403,'Local access only');
+      if (request.headers['sec-fetch-site'] === 'cross-site' && !crossSiteGet) return reject(403,'Local access only');
       if (!['GET','HEAD'].includes(request.method)) {
         if(request.method!=='POST'||!postPaths.includes(request.url))return reject(405,'Method not allowed');
         if(!request.headers.origin || request.headers['content-type']!=='application/json')return reject(403,'Same-origin JSON request required');

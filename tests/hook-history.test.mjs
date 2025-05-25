@@ -35,3 +35,17 @@ test('captures a resolved sticker component asset for an ID-only sticker message
   assert.equal(rendered?.data.msgId,'55');
   assert.equal(rendered?.data.media.url,'https://sticker.zdn.vn/fixture.webp');
 });
+test('captures a fast media recall and late URL updates without waiting for debounce timers',()=>{
+  const records=[];let subscribe;
+  const message={msgId:'88',msgType:2,message:{title:'',oriUrl:'https://photo.zdn.vn/a.jxl'},fromUid:'7'};
+  const messages=[];
+  const store={getState:()=>({conversations:{alls:{'42':{messages}}}}),dispatch(){},subscribe(callback){subscribe=callback;}};
+  const root={'__reactFiber$fixture':{memoizedProps:{store}}};
+  const document={body:{},querySelectorAll:selector=>selector==='*'?[root]:[]};
+  vm.runInNewContext(fs.readFileSync(new URL('../hook.js',import.meta.url),'utf8'),{document,location:{href:'file:///fixture'},window:{__zcap:raw=>records.push(JSON.parse(raw))},setTimeout(){return 1;},setInterval(){},MutationObserver:class{observe(){}}});
+  messages.push(message);subscribe();
+  message.message.oriUrl='https://photo.zdn.vn/b.jxl';subscribe();
+  message.msgType=20;message.message='Tin nhắn đã được thu hồi';subscribe();
+  const original=records.filter(r=>r.kind==='msg'),recall=records.find(r=>r.kind==='recall');
+  assert.equal(original.length,2);assert.equal(original[1].data.media.oriUrl,'https://photo.zdn.vn/b.jxl');assert.equal(recall.data.type,'DIFF_RECALL');assert.equal(recall.data.msgIds[0],original[0].data.msgId);
+});
