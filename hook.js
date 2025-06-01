@@ -26,6 +26,7 @@
   const MAX_STR = 4000;
   const renderedMedia = new Map();
   const loadedMessages = new Map();
+  const conversationInfo = new Map();
   function trim(o, d) {
     d = d || 0;
     if (o == null) return o;
@@ -56,7 +57,7 @@
     if (typeof c === "string") return c.trim() === "" || PLACEHOLDER.test(c);
     if (typeof c === "object") {
       // media (image/file/link) carries a URL even when title is empty -> not empty
-      for (const k of ["oriUrl", "normalUrl", "hdUrl", "thumbUrl", "thumb", "stickerUrl", "href", "url"]) if (typeof c[k] === "string" && /^https?:/i.test(c[k])) return false;
+      for (const k of ["oriUrl", "normalUrl", "hdUrl", "thumbUrl", "thumb", "stickerUrl", "href", "url", "fileUrl", "downloadUrl"]) if (typeof c[k] === "string" && /^https?:/i.test(c[k])) return false;
       if (c.id != null && c.catId != null) return false;
       const s = c.title || c.text || c.caption || c.description || "";
       return (!s) || PLACEHOLDER.test(String(s));
@@ -69,10 +70,12 @@
     const msg = m && contentOf(m);
     if (!msg || typeof msg !== "object") return undefined;
     const u = {};
+    let params = {}; try {params = typeof msg.params === 'string' ? JSON.parse(msg.params) : msg.params || {};} catch {}
+    for (const k of ['oriUrl','hdUrl','normalUrl','fileUrl','downloadUrl','url']) if(typeof params[k] === 'string' && /^https?:/i.test(params[k])) u[k] = params[k];
     const rendered = renderedMedia.get(String(m.msgId));
     if (rendered) u.url = rendered;
     for (const key of ['normal','thumbnail']) if (msg[key] && typeof msg[key].url === 'string' && /^https?:/i.test(msg[key].url)) u[key === 'normal' ? 'normalUrl' : 'thumbUrl'] = msg[key].url;
-    for (const k of ["oriUrl", "normalUrl", "hdUrl", "thumbUrl", "thumb", "stickerUrl", "href", "url"]) {
+    for (const k of ["oriUrl", "normalUrl", "hdUrl", "thumbUrl", "thumb", "stickerUrl", "href", "url", "fileUrl", "downloadUrl"]) {
       if (typeof msg[k] === "string" && /^https?:/i.test(msg[k])) u[k] = msg[k];
     }
     return Object.keys(u).length ? u : undefined;
@@ -86,6 +89,7 @@
       fromUid: m.fromUid != null ? String(m.fromUid) : undefined,
       toUid: m.toUid != null ? String(m.toUid) : undefined,
       conversationId: String(convId),
+      ...conversationInfo.get(String(convId)),
       msgType: m.msgType,
       ts: m.serverTime || m.sendDttm,
       dName: m.dName,
@@ -153,6 +157,8 @@
     for (const convId in alls) {
       const conv = alls[convId];
       if (!conv || !Array.isArray(conv.messages)) continue;
+      const metadata = {convName: conv.groupName || conv.displayName || conv.name || '', isGroup: typeof conv.isGroup === 'boolean' ? conv.isGroup : conv.groupId != null || conv.groupName ? true : undefined};
+      noteConversation(convId, metadata);
       const msgs = conv.messages;
       const sig = msgs.length + ":" + (msgs.length ? msgs[msgs.length - 1].msgId + ":" + (msgs[msgs.length - 1].msgType) : "0");
       // Note: a recall changes msgType of an existing msg, which changes neither length nor
@@ -281,7 +287,11 @@
       const ps = f.memoizedProps;
       if (ps) {
         const c = ps.conversation;
-        if (c && (c.userId != null || c.conversationId != null)) return String(c.userId != null ? c.userId : c.conversationId);
+        if (c && (c.userId != null || c.conversationId != null)) {
+          const cid = String(c.userId != null ? c.userId : c.conversationId);
+          noteConversation(cid,{convName:c.groupName || c.displayName || c.name,isGroup:typeof c.isGroup === 'boolean' ? c.isGroup : c.groupId != null || c.groupName ? true : undefined});
+          return cid;
+        }
         for (const k of ["conversationId", "convId", "userId", "threadId", "id"]) {
           if (ps[k] != null && /^[-A-Za-z0-9]+$/.test(String(ps[k])) && String(ps[k]).length > 5) return String(ps[k]);
         }
@@ -290,6 +300,16 @@
       f = f.return; d++;
     }
     return null;
+  }
+  function noteConversation(cid, metadata) {
+    const previous = conversationInfo.get(String(cid)) || {};
+    const merged = {...previous};
+    if (typeof metadata.convName === 'string' && metadata.convName.trim()) merged.convName = metadata.convName.slice(0,256);
+    if (typeof metadata.isGroup === 'boolean') merged.isGroup = metadata.isGroup;
+    if (JSON.stringify(previous) !== JSON.stringify(merged)) {
+      conversationInfo.set(String(cid), merged);
+      send('conversation', {conversationId:String(cid), ...merged});
+    }
   }
   const sidebarPrev = new Map();     // convId -> last real preview text
   const sidebarReported = new Set(); // convId + "\\u0000" + originalText (dedup)
@@ -302,6 +322,7 @@
       const nameEl = row.querySelector(".truncate");
       const preview = prevEl ? (prevEl.textContent || "").trim() : "";
       const name = nameEl ? (nameEl.textContent || "").trim() : undefined;
+      if (name) noteConversation(cid, {convName:name});
       if (!preview) return;
       const isPlaceholder = PLACEHOLDER.test(preview);
       if (isPlaceholder) {

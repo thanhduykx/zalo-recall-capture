@@ -122,11 +122,24 @@ def project_messages(payload) -> list[dict]:
             if not msg_id or not sender:
                 continue
             media = {}
+            file_name = ""
             if isinstance(content, dict):
-                for key in ("oriUrl", "hdUrl", "normalUrl", "url", "stickerUrl", "thumbUrl", "thumb", "href"):
+                file_name = str(content.get("fileName") or content.get("title") or "")[:256]
+                for key in ("oriUrl", "hdUrl", "normalUrl", "url", "stickerUrl", "thumbUrl", "thumb", "href", "fileUrl", "downloadUrl"):
                     value = content.get(key)
                     if isinstance(value, str) and len(value) <= 8192 and value.startswith("https://"):
                         media[key] = value
+                params = content.get("params", {})
+                if isinstance(params, str):
+                    try:
+                        params = json.loads(params)
+                    except (ValueError, TypeError):
+                        params = {}
+                if isinstance(params, dict):
+                    for key in ("oriUrl", "hdUrl", "normalUrl", "url", "fileUrl", "downloadUrl"):
+                        value = params.get(key)
+                        if key not in media and isinstance(value, str) and len(value) <= 8192 and value.startswith("https://"):
+                            media[key] = value
                 content = next((content.get(key) for key in ("text", "title", "caption") if isinstance(content.get(key), str)), "")
             if not isinstance(content, str) or (not content.strip() and not media):
                 continue
@@ -145,8 +158,8 @@ def project_messages(payload) -> list[dict]:
             name = message.get("dName")
             records.append({"kind": "msg", "at": observed_at, "data": {
                 "msgId": msg_id, "fromUid": sender, "toUid": recipient or "0",
-                "conversationId": conversation, "msgType": kind, "content": content[:4000],
-                "ts": timestamp, "dName": name[:256] if isinstance(name, str) else "",
+                "conversationId": conversation, "isGroup": group, "convName": str(message.get("groupName") or "")[:256], "msgType": kind, "content": content[:4000],
+                "ts": timestamp, "fileName": file_name, "dName": name[:256] if isinstance(name, str) else "",
             }})
             if media:
                 records[-1]["data"]["media"] = media

@@ -9,6 +9,8 @@
  *
  * Scope: the signed-in user's own account on this machine. Data stays local.
  */
+import {conversationView,filterArchive} from './archive-query.mjs';
+import {fetchAttachment} from './media-download.mjs';
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -17,7 +19,7 @@ import { spawn } from "node:child_process";
 import { jxlToPng, isJxl } from "./jxl.mjs";
 import { CdpPipe } from './cdp-pipe.mjs';
 import { MitmTransport } from './mitm-transport.mjs';
-import { resolveRecallOriginal, unseenRecallIds } from './recall-originals.mjs';
+import { resolveRecallOriginal, unseenRecallIds, mergeCapturedOriginal } from './recall-originals.mjs';
 import { mediaCandidates, mediaView, storedMediaExtension, trustedMediaUrl } from './message-media.mjs';
 import { timestampMs, sentTime, recallTimeline, newestFirst } from './message-time.mjs';
 import {protectLocalHandler,boundedInteger,streamLocalFile} from './local-http.mjs';
@@ -110,7 +112,7 @@ function safeCachePath(rel) {
   if (!fp.startsWith(path.resolve(MEDIA_CACHE_ROOT) + path.sep)) return null;
   return fp;
 }
-const CTYPE = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime" };
+const CTYPE = { ".pdf":"application/pdf", ".mp3":"audio/mpeg", ".m4a":"audio/mp4", ".ogg":"audio/ogg", ".wav":"audio/wav", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime" };
 
 function extOf(url, ctype) {
   const m = (url.split("?")[0].match(/\.([a-z0-9]{2,5})$/i) || [])[1];
@@ -118,35 +120,31 @@ function extOf(url, ctype) {
   if (ctype) { if (/jpeg|jpg/.test(ctype)) return ".jpg"; if (/png/.test(ctype)) return ".png"; if (/gif/.test(ctype)) return ".gif"; if (/mp4/.test(ctype)) return ".mp4"; if (/pdf/.test(ctype)) return ".pdf"; }
   return ".bin";
 }
-async function downloadMedia(rec) {
+const mediaQueue = new Map();
+let mediaWorkers = 0;
+function downloadMedia(rec) {
   const id = String(rec.msgId);
-  if (downloadedMedia.has(id)) return;
-  downloadedMedia.add(id);
-  const url = mediaCandidates(rec)[0];
-  if (!url || !trustedMediaUrl(url)) { downloadedMedia.delete(id); return; }
-  const ctrl = new AbortController();
-  const to = setTimeout(() => ctrl.abort(), 20000);
+  if (downloadedMedia.has(id) || mediaQueue.has(id) || mediaView(rec).mediaKind === 'link') return;
+  mediaQueue.set(id, rec);
+  drainMediaQueue();
+}
+function drainMediaQueue() {
+  while (mediaWorkers < 3 && mediaQueue.size) {
+    const [id, rec] = mediaQueue.entries().next().value;
+    mediaQueue.delete(id); downloadedMedia.add(id); mediaWorkers++;
+    saveAttachment(id,rec).finally(() => {mediaWorkers--; drainMediaQueue();});
+  }
+}
+async function saveAttachment(id,rec) {
   try {
-    let target = url, res;
-    for (let redirect=0; redirect<5; redirect++) {
-      if (!trustedMediaUrl(target)) throw new Error('Untrusted media host');
-      res = await fetch(target, { signal: ctrl.signal, redirect: 'manual' });
-      if (![301,302,303,307,308].includes(res.status)) break;
-      await res.body?.cancel();
-      target = new URL(res.headers.get('location'), target).href;
-    }
-    if (!res.ok) { log(`media ${id}: HTTP ${res.status}`); return; }
-    const chunks=[]; let size=0;
-    try { for await (const chunk of res.body) { size+=chunk.length; if(size>32*1024*1024) throw new Error('Media too large'); chunks.push(chunk); } }
-    finally { clearTimeout(to); }
-    const buf = Buffer.concat(chunks);
-    const file = id.replace(/[^a-zA-Z0-9_-]/g, '_') + storedMediaExtension(url, res.headers.get("content-type") || "");
-    fs.writeFileSync(path.join(MEDIA_DIR, file), buf);
-    const m = messages.get(id);
-    if (m) { m.mediaLocal = "media/" + file; msgStream.write(JSON.stringify(m) + "\n"); scheduleOriginalSeeds(); }
-    log(`media saved: ${file} (${(buf.length / 1024).toFixed(0)}KB)`);
-  } catch (e) { log(`media ${id} download failed`); }
-  finally { clearTimeout(to); if (!messages.get(id)?.mediaLocal) downloadedMedia.delete(id); }
+    const attachment = await fetchAttachment(rec);
+    const file = id.replace(/[^a-zA-Z0-9_-]/g,'_') + attachment.extension;
+    await fs.promises.writeFile(path.join(MEDIA_DIR,file),attachment.bytes);
+    const stored = messages.get(id);
+    if (stored) {stored.mediaLocal = 'media/' + file; msgStream.write(JSON.stringify(stored)+'\n'); scheduleOriginalSeeds();}
+    log('attachment saved');
+  } catch {log('attachment could not be saved; original URL retained');}
+  finally {if (!messages.get(id)?.mediaLocal) downloadedMedia.delete(id);}
 }
 
 // ---------- in-memory state -------------------------------------------------
@@ -154,6 +152,15 @@ const messages = new Map();   // msgId -> last captured record
 const recalls = [];           // list of { at, type, conversationId, msgIds, originals:[...] }
 const seenActionTypes = new Set();
 const recalledIds = new Set(); // msgIds known to be recalled
+const conversations = new Map();
+const CONVERSATIONS_LOG = path.join(DATA_DIR,'conversations.jsonl');
+function noteConversation(record, persist = true) {
+  if (!record?.conversationId) return;
+  const id = String(record.conversationId), previous = conversations.get(id) || {}, next = {...previous};
+  if (typeof record.convName === 'string' && record.convName.trim()) next.convName = record.convName.slice(0,256);
+  if (typeof record.isGroup === 'boolean') next.isGroup = record.isGroup;
+  if (JSON.stringify(previous) !== JSON.stringify(next)) {conversations.set(id,next); if (persist) fs.appendFileSync(CONVERSATIONS_LOG,JSON.stringify({conversationId:id,...next})+'\n');}
+}
 const nameByUid = new Map();   // uid -> display name (from message dName)
 
 function noteName(uid, dName) {
@@ -176,11 +183,12 @@ function toast(title, message) {
 }
 
 function loadExisting() {
+  try {for (const line of fs.readFileSync(CONVERSATIONS_LOG,'utf8').split('\n')) if(line.trim()) noteConversation(JSON.parse(line),false);} catch {}
   try {
     for (const line of fs.readFileSync(MESSAGES_LOG, "utf8").split("\n")) {
       if (!line.trim()) continue;
       const r = JSON.parse(line);
-      if (r.msgId) { messages.set(r.msgId, r); noteName(r.fromUid, r.dName); if (r.mediaLocal) downloadedMedia.add(String(r.msgId)); }
+      if (r.msgId) { messages.set(String(r.msgId), r); noteConversation({...r,...conversations.get(String(r.conversationId))},false); noteName(r.fromUid, r.dName); if (r.mediaLocal) downloadedMedia.add(String(r.msgId)); }
     }
   } catch {}
   try {
@@ -212,24 +220,21 @@ function isEmptyContent(c) {
 }
 function onMessage(rec) {
   if (!rec || !rec.msgId) return;
+  rec.msgId = String(rec.msgId);
+  noteConversation(rec);
   connection.capturedThisRun++;
   scheduleOriginalSeeds();
   noteName(rec.fromUid, rec.dName);
   const prev = messages.get(rec.msgId);
-  // Preserve the first captured ORIGINAL: if we already have real content and the new
-  // record is empty or the recall placeholder, keep the original content/full.
-  if (prev && !isEmptyContent(prev.content) && isEmptyContent(rec.content)) {
-    const merged = Object.assign({}, prev, rec, { content: prev.content, full: prev.full, capturedAt: prev.capturedAt });
-    messages.set(rec.msgId, merged);
-    msgStream.write(JSON.stringify(merged) + "\n");
-    return;
-  }
-  messages.set(rec.msgId, Object.assign({}, prev, rec, { capturedAt: rec._at }));
-  msgStream.write(JSON.stringify(messages.get(rec.msgId)) + "\n");
-  if (mediaView(rec).media && !(prev && prev.mediaLocal)) downloadMedia(messages.get(rec.msgId));
+  const usable = record => record.msgType !== 20 && (!isEmptyContent(record.content) || !!mediaView(record).media);
+  const merged = mergeCapturedOriginal(prev,{...rec,capturedAt:rec._at},usable);
+  messages.set(rec.msgId,merged);
+  msgStream.write(JSON.stringify(merged)+'\n');
+  if (mediaView(merged).media && !merged.mediaLocal) downloadMedia(merged);
 }
 
 function onRecall(rec) {
+  noteConversation(rec);
   // Global sidebar-based recall: carries the original preview text directly (no msgId).
   if (rec.type === "SIDEBAR_RECALL") {
     const entry = {
@@ -270,6 +275,7 @@ function handleRecord(obj) {
   const { kind, data, at } = obj;
   if (kind === "msg") { data._at = at; onMessage(data); }
   else if (kind === "recall") { data._at = at; onRecall(data); }
+  else if (kind === "conversation") {noteConversation(data);}
   else if (kind === "action-type") { if (!seenActionTypes.has(data)) { seenActionTypes.add(data); } }
   else if (kind === "hook-status") {
     if (data === 'msg-store-found' || data === 'installed-v3-overlay') connection.hookInstalled = true;
@@ -423,11 +429,12 @@ function recalledView() {
   // newest first; join each recalled id with its captured original
   const events = recalls.filter(r=>r.type!=='SIDEBAR_RECALL'||!r.originals.every(o=>/^(?:Bạn:\s*)?(?:Hình ảnh|Ảnh|Sticker|Nhãn dán|Video)$/i.test(String(o.content||'').trim()))).map((r) => ({
     at: timestampMs(r.at), sentAt:timestampMs(r.sentAt), type: r.type, conversationId: r.conversationId,
-    convName: r.convName,
+    ...conversationView(r,conversations),
     items: r.originals.map(o => resolveRecallOriginal(o, messages, candidate => !isEmptyContent(extractText(candidate)) || (candidate.msgType !== 20 && !!mediaView(candidate).media))).map((o) => ({
       msgId: o.msgId, from: o.fromUid, fromName: nameOf(o.fromUid) || o.dName || r.convName, to: o.toUid, msgType: o.msgType, ts: sentTime(o), dName: o.dName,
       recovered: !o.missing, source: o.source,
       text: extractText(o),
+      ...conversationView({...r,...messages.get(String(o.msgId))},conversations),
       ...mediaView(messages.get(String(o.msgId)) || o),
     })),
   }));
@@ -440,18 +447,18 @@ function textOfMsg(m) {
   const f = m.full || {};
   return f.message || f.content || f.body || "";
 }
-function searchArchive(q, limit) {
-  const needle = (q || "").toLowerCase();
+function searchArchive(q, limit, params = new URLSearchParams()) {
   const out = [];
   for (const m of messages.values()) {
     let text = textOfMsg(m);
     if (typeof text !== "string") text = "";
     const hasMedia = !!mediaView(m).media;
     if (!text && !hasMedia) continue;
-    if (needle && !(text.toLowerCase().includes(needle) || (nameOf(m.fromUid) || "").toLowerCase().includes(needle))) continue;
-    out.push({ msgId: m.msgId, fromName: nameOf(m.fromUid), fromUid: m.fromUid, conversationId: m.conversationId, ts: sentTime(m), text, recalled: recalledIds.has(String(m.msgId)), ...mediaView(m) });
+
+    out.push({ msgId: m.msgId, fromName: nameOf(m.fromUid), fromUid: m.fromUid, ...conversationView(m,conversations), ts: sentTime(m), text, recalled: recalledIds.has(String(m.msgId)), ...mediaView(m) });
   }
-  return newestFirst(out,item=>item.ts).slice(0, limit || 300);
+  params.set('q',q || '');
+  return filterArchive(out,params).slice(0, limit || 300);
 }
 function buildSeed() {
   // Seed text and media render sources so recalled items can be shown in Zalo.
@@ -528,6 +535,10 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     const iconFile = req.url === '/favicon.ico' ? 'recall-tray.ico' : 'recall-icon.png';
     res.writeHead(200, {'content-type': req.url === '/favicon.ico' ? 'image/x-icon' : 'image/png'});
     streamLocalFile(path.join(__dir, 'assets', iconFile),res);
+  } else if (req.url.startsWith('/api/conversations')) {
+    res.writeHead(200, {'content-type':'application/json; charset=utf-8'});
+    const ids = new Set([...conversations.keys(),...[...messages.values()].map(m=>String(m.conversationId || '')).filter(Boolean)]);
+    res.end(JSON.stringify({items:[...ids].map(conversationId=>conversationView({conversationId},conversations))}));
   } else if (req.url.startsWith("/api/recalled")) {
     res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ stats: { messages: messages.size, recalls: recalls.length }, recalls: recalledView() }));
@@ -536,7 +547,7 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     const q = u.searchParams.get("q") || "";
     const limit = boundedInteger(u.searchParams.get("limit"),300,1000) || 300;
     res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
-    res.end(JSON.stringify({ stats: { messages: messages.size, people: nameByUid.size }, results: searchArchive(q, limit) }));
+    res.end(JSON.stringify({ stats: { messages: messages.size, people: nameByUid.size }, results: searchArchive(q, limit, u.searchParams) }));
   } else if (req.url.startsWith("/inline-media/")) {
     const match=/^\/inline-media\/([a-f0-9]{64})\/([\w.-]+)$/.exec(req.url);
     const name=match?.[2]||'';
@@ -563,14 +574,20 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
   } else if (req.url.startsWith("/api/media-cache")) {
     const u = new URL(req.url, "http://x");
     const kind = u.searchParams.get("kind") || "";
-    const q = (u.searchParams.get("q") || "").toLowerCase();
     const limit = boundedInteger(u.searchParams.get("limit"),120,500) || 120;
     const offset = boundedInteger(u.searchParams.get("offset"),0,1000000);
-    let idx = getMediaIndex();
+    const archived = [...messages.values()].filter(m => mediaView(m).media && mediaView(m).mediaKind !== 'link').map(m => {
+      const view = mediaView(m), local = m.mediaLocal ? path.join(MEDIA_DIR,path.basename(m.mediaLocal)) : null;
+      let size = 0; try {if(local) size = fs.statSync(local).size;} catch {}
+      return {...view,...conversationView(m,conversations),fromName:nameOf(m.fromUid),text:textOfMsg(m),msgId:m.msgId,ts:sentTime(m),mtime:sentTime(m),url:view.media,f:view.fileName || String(m.msgId),ext:local ? path.extname(local).slice(1) : '',kind:view.mediaKind,size};
+    });
+    let idx = [...archived,...getMediaIndex().map(m=>({...m,f:m.rel,ts:m.mtime,conversationId:'',convName:'',isGroup:null}))];
+    idx = filterArchive(idx,u.searchParams);
+
     if (kind) idx = idx.filter((m) => m.kind === kind);
-    if (q) idx = idx.filter((m) => m.rel.toLowerCase().includes(q));
+
     const page = idx.slice(offset, offset + limit).map((m) => ({
-      f: m.rel.replace(/\\/g, "/"), ext: m.ext.slice(1), kind: m.kind, size: m.size, mtime: m.mtime,
+      ...m, f: (m.f || m.rel).replace(/\\/g, "/"), ext: m.rel ? m.ext.slice(1) : m.ext,
     }));
     res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ total: idx.length, items: page }));
