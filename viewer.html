@@ -22,6 +22,9 @@
 @media(max-width:700px){.workspace{padding:16px}.topbar{gap:10px}.topbar h1{font-size:21px}.top-actions{width:auto;margin-left:auto;gap:5px}.auto{font-size:11px}.auto input{width:17px;height:17px}.nav button{font-size:11px;gap:4px}.unread-count{font-size:9px;min-width:16px;padding:1px 5px;margin-left:1px}.sidebar{padding-top:14px;gap:10px}.help-link{display:none}.connection{margin-bottom:14px;flex-wrap:wrap;gap:7px}.card{padding:12px}.card-badges{gap:4px}.badge{padding:2px 6px;font-size:9px}.new-badge{font-size:9px;padding:2px 6px}}
 dialog{color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:24px;max-width:min(460px,calc(100% - 32px));box-shadow:0 20px 80px #0003}dialog::backdrop{background:#08171d66}dialog h2{margin:0;font-size:19px}.update-note{font-size:12px;color:var(--muted)}.update-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}#mark-all-read{white-space:nowrap;font-size:12px}
 .conversation-label{font-size:12px;color:var(--accent);overflow-wrap:anywhere;margin-top:6px}.view-options{padding:0;margin:0 0 12px}.view-options summary{padding:5px 0}.filter-fields{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}.filter-fields label{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1 1 155px}.filter-fields input{width:100%;box-sizing:border-box}.cards.layout-grid{grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr))}.layout-compact .card{padding:10px 14px}.layout-compact .message{margin:7px 0}.layout-compact .message-media img{max-height:140px}.group-heading{font-size:15px;margin:20px 0 10px;overflow-wrap:anywhere}.media-caption{flex-wrap:wrap;overflow-wrap:anywhere}.media-context{padding:0 11px 10px;font-size:11px;overflow-wrap:anywhere}.grid.layout-list,.grid.layout-compact{grid-template-columns:1fr}.grid.layout-list .media-cell,.grid.layout-compact .media-cell{display:grid;grid-template-columns:100px minmax(0,1fr)}.grid.layout-compact .media-cell{grid-template-columns:60px minmax(0,1fr)}.message-links{display:grid;gap:5px;overflow-wrap:anywhere}.filter-error{color:var(--danger)}
+
+.section-meta{position:static;width:auto;height:auto;margin:0 0 12px;clip:auto;overflow:visible;white-space:normal}.storage-warning{color:var(--danger);border-color:var(--danger)}#image-dialog{width:min(1100px,96vw);max-width:96vw;padding:14px}#image-stage{overflow:auto;max-height:75vh;min-height:120px;text-align:center}#image-preview{max-width:100%;max-height:70vh;object-fit:contain;transform-origin:top left}#image-preview.zoomed{max-width:none;max-height:none;width:150%}.dialog-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:12px}.storage-actions{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.storage-actions a{padding:8px 12px;border:1px solid var(--line);border-radius:8px}#storage-dialog{width:560px;max-width:calc(100% - 24px);max-height:90vh;overflow:auto}.storage-summary{line-height:1.9}#new-items{margin-bottom:12px;position:sticky;top:12px;z-index:8}#storage-message{overflow-wrap:anywhere}.unread-toggle{display:flex;align-items:center;gap:6px}.top-actions{justify-content:flex-end}@media(max-width:700px){.topbar{flex-wrap:wrap}.top-actions{width:100%;justify-content:space-between}.storage-actions button{flex:1}.dialog-tools button{padding:6px 9px}}
+@media(max-width:700px){.top-actions{display:grid;grid-template-columns:1fr auto auto;gap:7px}.top-actions .auto{grid-row:1;grid-column:1;margin:0}#refresh{grid-row:1;grid-column:2}#theme{grid-row:1;grid-column:3}#open-storage{grid-row:2;grid-column:1 / 3}#check-update{grid-row:2;grid-column:3}}
 </style>
 </head>
 <body>
@@ -38,7 +41,7 @@ dialog{color:var(--fg);background:var(--surface);border:1px solid var(--line);bo
 </aside>
 <main class="workspace" id="content" tabindex="-1">
   <header class="topbar"><h1 id="section-title">Tin thu hồi</h1>
-  <div class="top-actions"><label class="auto"><input type="checkbox" id="auto" checked>Tự làm mới</label><button type="button" id="check-update" title="Kiểm tra và cài bản mới">Cập nhật</button><button type="button" id="refresh" aria-label="Làm mới" title="Làm mới">↻</button><button type="button" class="icon-button" id="theme" aria-label="Chuyển giao diện tối" title="Đổi sáng / tối">◐</button></div></header>
+  <div class="top-actions"><label class="auto"><input type="checkbox" id="auto" checked>Tự làm mới</label><button type="button" id="open-storage">Dung lượng &amp; sao lưu</button><button type="button" id="check-update" title="Kiểm tra và cài bản mới">Cập nhật</button><button type="button" id="refresh" aria-label="Làm mới" title="Làm mới">↻</button><button type="button" class="icon-button" id="theme" aria-label="Chuyển giao diện tối" title="Đổi sáng / tối">◐</button></div></header>
   <section class="connection" id="connection" aria-label="Kết nối Zalo PC" data-state="waiting">
     <div class="connection-top"><div><div class="connection-title" id="connection-title" role="status"><span class="status-dot" aria-hidden="true"></span><span id="status-text">Đang kiểm tra kết nối…</span></div><p class="connection-description sr-only" id="connection-description">Đợi phản hồi từ agent cục bộ.</p></div><span class="badge" id="transport" hidden>Zalo PC</span></div>
     <details><summary>Chi tiết kết nối</summary><div class="diagnostics" id="diagnostics">Chưa có dữ liệu chẩn đoán.</div></details>
@@ -47,7 +50,7 @@ dialog{color:var(--fg);background:var(--surface);border:1px solid var(--line);bo
     <p id="section-description" class="sr-only">Tin thu hồi đã ghi nhận.</p>
     <div class="toolbar"><div class="search"><input type="search" id="query" aria-label="Tìm nội dung hoặc người gửi" placeholder="Tìm nội dung hoặc người gửi…" autocomplete="off"><button type="button" class="clear" id="clear" aria-label="Xóa từ khóa" hidden>×</button></div>
     <select id="recall-filter" class="select" aria-label="Lọc trạng thái thu hồi"><option value="all">Tất cả trạng thái</option><option value="recovered">Có bản gốc</option><option value="missing">Thiếu bản gốc</option><option value="preview">Chỉ có preview</option></select>
-    <button type="button" id="mark-all-read">✓ Đã đọc tất cả</button>
+    <label class="unread-toggle" id="unread-label"><input type="checkbox" id="unread-only">Chưa đọc</label><button type="button" id="mark-all-read">✓ Đã đọc tất cả</button>
     <select id="media-filter" class="select" aria-label="Lọc loại media" hidden><option value="">Tất cả media</option><option value="image">Ảnh</option><option value="video">Video</option><option value="file">Tệp khác</option></select></div>
     <details class="view-options"><summary>Lọc ngày giờ, hội thoại &amp; bố cục</summary><div class="filter-fields">
       <label>Từ ngày giờ (Việt Nam)<input class="select" id="date-from" type="datetime-local" step="1"></label>
@@ -60,6 +63,8 @@ dialog{color:var(--fg);background:var(--surface);border:1px solid var(--line);bo
       <label>Gom theo<select class="select" id="group-filter"><option value="">Không gom nhóm</option><option value="conversation">Hội thoại</option><option value="day">Ngày</option></select></label>
       <button type="button" id="reset-filters">Xóa bộ lọc</button>
     </div><p id="filter-note">Giờ gửi áp dụng cho tin nhắn; tệp cache chưa ghép tin dùng giờ sửa tệp. Chỉ bản đã lưu trên máy mới độc lập với link Zalo.</p></details>
+    <div id="storage-warning" class="notice storage-warning" role="alert" hidden><span id="storage-warning-text"></span> <button type="button" id="retry-storage">Thử lưu lại</button></div>
+    <button type="button" id="new-items" class="primary" hidden>Đi tới tin mới</button>
     <div id="error" class="notice error" role="alert" hidden><span id="error-text"></span><button type="button" id="retry">Thử lại</button></div>
     <div class="section-meta sr-only"><span id="result-count" role="status">Đang tải dữ liệu…</span><span id="updated">Chưa cập nhật</span></div>
     <div id="list" aria-busy="true"><div class="empty"><div class="empty-icon" aria-hidden="true">…</div><h3>Đang mở kho dữ liệu</h3><p>Đang kết nối với agent trên máy này.</p></div></div>
@@ -69,6 +74,8 @@ dialog{color:var(--fg);background:var(--surface);border:1px solid var(--line);bo
 </main>
 </div>
 <dialog id="update-dialog" aria-labelledby="update-title"><h2 id="update-title">Cập nhật Zalo Recall</h2><p id="update-message" role="status">Đang kiểm tra bản mới…</p><p class="update-note">Dữ liệu tin nhắn được giữ lại. Khi cài bản mới, kết nối Zalo sẽ được mở lại. Hãy hoàn tất việc đang làm trước khi cập nhật.</p><div class="update-actions"><button type="button" id="close-update">Đóng</button><button type="button" id="apply-update" class="primary" hidden>Cập nhật và mở lại</button></div></dialog>
+<dialog id="image-dialog" aria-label="Xem ảnh"><div class="dialog-tools"><button type="button" id="image-prev" aria-label="Ảnh trước">← Trước</button><span id="image-position" role="status"></span><button type="button" id="image-next" aria-label="Ảnh tiếp theo">Tiếp →</button><button type="button" id="image-zoom">Phóng to</button><button type="button" id="image-close">Đóng</button></div><div id="image-stage"><img id="image-preview" alt="Ảnh đang xem"></div><p id="image-error" role="alert" hidden>Không tải được ảnh. Link gốc có thể đã hết hạn.</p></dialog>
+<dialog id="storage-dialog" aria-labelledby="storage-title"><div class="dialog-tools"><h2 id="storage-title">Dung lượng &amp; sao lưu</h2><button type="button" id="storage-close">Đóng</button></div><div id="storage-summary" class="storage-summary"></div><p id="storage-message" role="status"></p><label>Giới hạn cache ảnh tạo lại (MiB)<input class="select" id="cache-limit" type="number" min="16" max="16384" step="1" value="512"></label><div class="storage-actions"><button type="button" id="save-cache-limit">Lưu giới hạn</button><button type="button" id="clean-cache">Dọn theo giới hạn</button><button type="button" id="clear-cache">Xóa cache ảnh tạo lại</button></div><p>Chỉ dọn ảnh xem trước do công cụ tạo. Tin nhắn, file đã lưu và cache gốc của Zalo được giữ lại.</p><div class="storage-actions"><a href="/api/backup" download id="backup-download">Tải bản sao lưu</a><button type="button" id="restore-select">Khôi phục từ bản sao lưu</button><input type="file" id="restore-file" accept=".gz,.zcap.gz" hidden></div><p>Bản sao lưu chứa tin nhắn và file đính kèm đã lưu, không chứa khóa hay cấu hình kết nối. Khôi phục nhập bổ sung và giữ bản gốc đang có. Giới hạn giải nén: 2 GiB.</p><div id="restore-confirm" hidden><p id="restore-name"></p><button type="button" class="primary" id="restore-apply">Nhập bản sao lưu đã chọn</button></div></dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <script>
 'use strict';
@@ -78,27 +85,43 @@ const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&
 const formatDate = timestamp => {const value = Number(timestamp); if (!value) return 'Không rõ thời gian'; const date = new Date(value < 1e11 ? value * 1000 : value); return Number.isNaN(date.valueOf()) ? 'Không rõ thời gian' : date.toLocaleString('vi-VN', {day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'Asia/Ho_Chi_Minh'});};
 const labels = {recall:['Tin thu hồi','Đối chiếu bản gốc theo ID; preview sidebar được hiển thị riêng.'],archive:['Kho tin nhắn','Tìm trong nội dung công cụ đã lưu qua các phiên.'],media:['Ảnh & media','Các tệp còn trong bộ nhớ đệm Zalo trên máy này.']};
 let tab = 'recall', queries = {recall:'',archive:'',media:''}, controller, sequence = 0, busy = false, debounce, toastTimer;
-let archiveItems = [];
+let archiveItems = [], archiveTotal = 0, recallTotal = 0, serverUnread = null, loadedRevision = null, loadedSeenRevision = null, pendingRevision = null;
+let savedScroll = null, restoringView=true;
+let preferences = {};try{preferences=JSON.parse(localStorage.getItem('zcap-view-v2')||'{}');}catch{}
 let recallRows = [], copyTexts = [], mediaItems = [], mediaTotal = 0;
 
 let seenRecalls = new Set();
 try {const saved = JSON.parse(localStorage.getItem('zcap-seen-recalls-v1') || '[]'); if(Array.isArray(saved)) seenRecalls = new Set(saved.filter(key => typeof key === 'string'));} catch {}
-function recallKey(item,event) {return JSON.stringify([event.type,event.at,event.conversationId || '',item.msgId || '',item.source || '',item.msgId ? '' : event.items.indexOf(item)]);}
-function updateUnread() {const count = recallRows.filter(({item,event}) => !seenRecalls.has(recallKey(item,event))).length; $('unread-count').textContent = count > 99 ? '99+' : String(count); $('unread-count').hidden = !count; $('unread-count').setAttribute('aria-label',count+' tin chưa xem'); $('mark-all-read').hidden = tab !== 'recall'; $('mark-all-read').disabled = !count; $('mark-all-read').title = count ? 'Đánh dấu tất cả tin thu hồi đã đọc, kể cả mục ngoài bộ lọc' : 'Tất cả tin đã được đọc';}
+function recallKey(item,event) {return item.recallKey || JSON.stringify([event.type,event.at,event.conversationId || '',item.msgId || '',item.source || '',item.msgId ? '' : event.items.indexOf(item)]);}
+function updateUnread() {const count = serverUnread ?? recallRows.filter(({item,event}) => !seenRecalls.has(recallKey(item,event))).length; $('unread-count').textContent = count > 99 ? '99+' : String(count); $('unread-count').hidden = !count; $('unread-count').setAttribute('aria-label',count+' tin chưa xem'); $('mark-all-read').hidden = tab !== 'recall'; $('unread-label').hidden = tab !== 'recall'; $('mark-all-read').disabled = !count; $('mark-all-read').title = count ? 'Đánh dấu tất cả tin thu hồi đã đọc, kể cả mục ngoài bộ lọc' : 'Tất cả tin đã được đọc';}
 function persistSeen() {try {localStorage.setItem('zcap-seen-recalls-v1', JSON.stringify([...seenRecalls]));} catch {notify('Không lưu được trạng thái đã xem trong trình duyệt này.');}}
-function markSeen(key) {seenRecalls.add(key); persistSeen(); document.querySelectorAll('[data-recall-key]').forEach(card => {if(card.dataset.recallKey === key) {card.classList.remove('unread-card'); card.querySelector('[data-read]')?.remove();}}); updateUnread();}
-$('mark-all-read').addEventListener('click',() => {for(const {item,event} of recallRows) seenRecalls.add(recallKey(item,event)); persistSeen(); renderRecall(); notify('Đã đánh dấu tất cả tin thu hồi đã đọc.');});
+async function markSeen(key) {
+  if(seenRecalls.has(key))return;
+  seenRecalls.add(key);if(serverUnread!==null)serverUnread=Math.max(0,serverUnread-1);persistSeen();
+  document.querySelectorAll('[data-recall-key]').forEach(card=>{if(card.dataset.recallKey===key){card.classList.remove('unread-card');card.querySelector('[data-read]')?.remove();}});updateUnread();
+  try{const response=await updateRequest('/api/read',{keys:[key]});serverUnread=response.unread;loadedSeenRevision=response.seenRevision;updateUnread();if($('unread-only').checked)load();}catch{notify('Đã xem trên cửa sổ này; chưa đồng bộ được với agent.');}
+}
+$('mark-all-read').addEventListener('click',async()=>{
+  try{const response=await updateRequest('/api/read',{all:true});for(const {item,event} of recallRows)seenRecalls.add(recallKey(item,event));serverUnread=response.unread;loadedSeenRevision=response.seenRevision;persistSeen();await load();notify('Đã đánh dấu tất cả tin thu hồi đã đọc.');}catch(error){notify(error.message);}
+});
 window.addEventListener('storage',event => {if(event.key === 'zcap-seen-recalls-v1') {try {const keys=JSON.parse(event.newValue || '[]'); if(Array.isArray(keys)) seenRecalls = new Set(keys.filter(key => typeof key === 'string')); if(tab === 'recall') renderRecall(); else updateUnread();} catch {}}});
 
 function applyTheme(theme) {document.documentElement.dataset.theme = theme; $('theme').setAttribute('aria-label', theme === 'dark' ? 'Chuyển giao diện sáng' : 'Chuyển giao diện tối');}
 try {applyTheme(localStorage.getItem('zcap-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));} catch {applyTheme('light');}
 $('theme').addEventListener('click', () => {const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; applyTheme(next); try {localStorage.setItem('zcap-theme', next);} catch {}});
 function notify(message) {$('toast').textContent = message; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => {$('toast').hidden = true;}, 2500);}
-function setTab(next) {if (!labels[next]) return; tab = next; document.querySelectorAll('[data-tab]').forEach(button => {const active = button.dataset.tab === next; button.classList.toggle('active', active); if(active) button.setAttribute('aria-current','page'); else button.removeAttribute('aria-current');}); $('section-title').textContent = labels[next][0]; $('section-description').textContent = labels[next][1]; $('query').value = queries[next]; $('query').placeholder = 'Tìm nội dung, tên nhóm, người gửi hoặc tệp…'; $('query').setAttribute('aria-label', next === 'media' ? 'Lọc theo tên tệp' : 'Tìm nội dung hoặc người gửi'); $('clear').hidden = !queries[next]; $('recall-filter').hidden = next !== 'recall'; $('time-filter').disabled = next !== 'recall'; $('media-filter').hidden = next !== 'media'; $('more').hidden = true; updateUnread(); $('list').innerHTML = empty('Đang tải dữ liệu','Đang mở '+labels[next][0].toLocaleLowerCase('vi')+'.',false); load();}
+function setTab(next) {if (!labels[next]) return; tab = next; loadedRevision=null;const restore=restoringView;pageLimit=restore && Number.isInteger(preferences.loaded)?Math.max(100,Math.min(5000,preferences.loaded)):100;restoringView=false; document.querySelectorAll('[data-tab]').forEach(button => {const active = button.dataset.tab === next; button.classList.toggle('active', active); if(active) button.setAttribute('aria-current','page'); else button.removeAttribute('aria-current');}); $('section-title').textContent = labels[next][0]; $('section-description').textContent = labels[next][1]; $('query').value = queries[next]; $('query').placeholder = 'Tìm nội dung, tên nhóm, người gửi hoặc tệp…'; $('query').setAttribute('aria-label', next === 'media' ? 'Lọc theo tên tệp' : 'Tìm nội dung hoặc người gửi'); $('clear').hidden = !queries[next]; $('recall-filter').hidden = next !== 'recall'; $('time-filter').disabled = next !== 'recall'; $('media-filter').hidden = next !== 'media'; $('more').hidden = true; updateUnread(); $('list').innerHTML = empty('Đang tải dữ liệu','Đang mở '+labels[next][0].toLocaleLowerCase('vi')+'.',false); load({keepLimit:restore});}
 document.querySelectorAll('[data-tab]').forEach(button => button.addEventListener('click', () => setTab(button.dataset.tab)));
-async function readJson(url, signal) {const response = await fetch(url, {signal, cache:'no-store'}); if(!response.ok) throw new Error('HTTP ' + response.status); return response.json();}
+async function readJson(url, signal) {const response = await fetch(url, {signal, cache:'no-store'}); if(!response.ok){const error=new Error('HTTP '+response.status);error.status=response.status;throw error;} return response.json();}
+let migratedSeen=false;
+async function migrateSeen(){
+  if(migratedSeen)return;
+  const keys=[...seenRecalls];
+  for(let offset=0;offset<keys.length;offset+=1000)await updateRequest('/api/read',{keys:keys.slice(offset,offset+1000)});
+  migratedSeen=true;
+}
 function showConnection(stats) {
-  const connection = stats.connection || {}; const connected = connection.state === 'connected'; const receiving = connected && Number(connection.capturedThisRun) > 0; const method = connection.transport === 'mitm' ? 'Kết nối nâng cao' : 'Kết nối ứng dụng';
+  const connection = stats.connection || {}; $('storage-warning').hidden=stats.storage?.state!=='error' && !stats.storage?.invalidRecords; $('storage-warning-text').textContent=stats.storage?.state==='error'?stats.storage.message:(stats.storage?.invalidRecords?'Đã bỏ qua '+number(stats.storage.invalidRecords)+' bản ghi hỏng; các bản ghi còn lại vẫn được nạp.':''); $('retry-storage').hidden=stats.storage?.state!=='error'; const connected = connection.state === 'connected'; const receiving = connected && Number(connection.capturedThisRun) > 0; const method = connection.transport === 'mitm' ? 'Kết nối nâng cao' : 'Kết nối ứng dụng';
   $('transport').textContent = method + (connection.zaloVersion ? ' · ' + connection.zaloVersion : '');
   $('connection').dataset.state = connected ? (receiving ? 'ready' : 'waiting') : 'error';
   $('status-text').textContent = receiving ? 'Đang kết nối Zalo PC' : connected ? (connection.transport === 'mitm' ? 'Kết nối sẵn sàng · Chưa nhận được tin' : connection.hookInstalled ? 'Đang chờ tin nhắn' : 'Đã kết nối · Đang tìm kho tin nhắn') : 'Chưa kết nối với Zalo PC';
@@ -129,9 +152,13 @@ function card(item, event, index, archive) {
   const key = event ? recallKey(item,event) : '';
   const unread = !!event && !seenRecalls.has(key);
   const readButton = unread ? '<button type="button" class="new-badge" data-read="'+escapeHtml(key)+'" aria-label="Đánh dấu tin đã xem">Mới</button>' : '';
-  return `<article class="card ${state === 'missing' ? 'missing-card ' : ''}${unread ? 'unread-card' : ''}" ${key ? 'data-recall-key="'+escapeHtml(key)+'"' : ''}>
+  return `<article class="card ${state === 'missing' ? 'missing-card ' : ''}${unread ? 'unread-card' : ''}" data-msg-id="${escapeHtml(item.msgId||'')}" ${key ? 'data-recall-key="'+escapeHtml(key)+'"' : ''}>
     <div class="card-top"><div class="sender"><span class="avatar" aria-hidden="true">${escapeHtml(Array.from(String(name))[0] || '?')}</span><div><strong>${escapeHtml(name)}</strong><div class="time">${escapeHtml(cardTime(item,event))}</div></div></div><div class="card-badges">${readButton}<span class="badge ${state === 'recovered' ? 'good' : state === 'missing' ? 'warn' : 'preview'}">${badge}</span></div></div>
-    <div class="conversation-label">${escapeHtml(conversationLabel(item,event))}</div>${body}${renderMessageMedia(item,media)}${renderLinks(item)}<div class="card-bottom"><span title="${escapeHtml(origin)}">${state === 'preview' ? 'Bản xem trước có thể bị cắt ngắn.' : ''}</span>${copy}</div></article>`;
+    <div class="conversation-label">${escapeHtml(conversationLabel(item,event))}</div>${body}${renderMessageMedia(item,media)}${downloadStatus(item)}${renderLinks(item)}<div class="card-bottom"><span title="${escapeHtml(origin)}">${state === 'preview' ? 'Bản xem trước có thể bị cắt ngắn.' : ''}</span>${copy}</div></article>`;
+}
+function downloadStatus(item){
+  const status=item.downloadState;const title={queued:'Đang chờ tải tệp',downloading:'Đang tải tệp…',failed:'Tải tệp thất bại'}[status];
+  return title?'<p class="media-unavailable">'+title+(status==='failed'?'<button type="button" class="copy" data-retry-media="'+escapeHtml(item.msgId)+'">Thử tải lại</button>':'')+'</p>':'';
 }
 function displayText(item) {
   const text = typeof item.text === 'string' ? item.text : '';
@@ -184,53 +211,97 @@ function renderRecall() {
   const query=queries.recall.toLocaleLowerCase('vi'), filter=$('recall-filter').value, params=filterParams();
   const rows=recallRows.filter(({item,event})=>{
     const time=selectedTime(item,event);
-    return (filter==='all'||rowState(item)===filter) && (!query || [item.text,item.fromName,item.from,conversationLabel(item,event),...(item.links||[])].some(value=>String(value||'').toLocaleLowerCase('vi').includes(query)))
+    return (filter==='all'||rowState(item)===filter) && (!$('unread-only').checked || !seenRecalls.has(recallKey(item,event))) && (!query || [item.text,item.fromName,item.from,conversationLabel(item,event),...(item.links||[])].some(value=>String(value||'').toLocaleLowerCase('vi').includes(query)))
       && (!params.has('from') || time && time>=Number(params.get('from'))) && (!params.has('to') || time && time<=Number(params.get('to')))
       && (!params.has('conversation') || (item.conversationId||event.conversationId)===params.get('conversation'))
       && (!params.has('kind') || (params.get('kind')==='link' ? item.links?.length : item.mediaKind===params.get('kind') && !!item.media));
   }).sort((a,b)=>{const first=selectedTime(a.item,a.event),second=selectedTime(b.item,b.event); if(!first)return second?1:0;if(!second)return -1;return ($('sort-filter').value==='asc'?1:-1)*(first-second);});
   updateUnread(); copyTexts=rows.map(({item})=>displayText(item));
-  $('result-count').textContent=number(rows.length)+' / '+number(recallRows.length)+' mục thu hồi';
-  $('list').innerHTML=rows.length ? wrapRows(rows,({item,event},index)=>card(item,event,index,false)) : empty('Không có mục phù hợp','Thử bỏ bộ lọc hoặc mở hội thoại trên Zalo để ghi nhận bản gốc.',!recallRows.length);
+  $('result-count').textContent=number(rows.length)+' / '+number(recallTotal||recallRows.length)+' mục thu hồi'; $('more').hidden=recallRows.length>=recallTotal; $('load-more').textContent='Xem thêm tin thu hồi';
+  setList(rows.length ? wrapRows(rows,({item,event},index)=>card(item,event,index,false)) : empty('Không có mục phù hợp','Thử bỏ bộ lọc hoặc mở hội thoại trên Zalo để ghi nhận bản gốc.',!recallRows.length));
 }
 function renderArchive() {
   copyTexts=archiveItems.map(displayText);
-  $('result-count').textContent=number(archiveItems.length)+' kết quả'+(archiveItems.length===400?' · Tối đa 400, hãy thu hẹp bộ lọc':'');
-  $('list').innerHTML=archiveItems.length ? wrapRows(archiveItems,(item,index)=>card(item,null,index,true)) : empty('Không tìm thấy tin nhắn','Thử thay đổi bộ lọc hoặc mở chat trên Zalo PC để ghi nhận thêm.',false);
+  $('result-count').textContent=number(archiveItems.length)+' / '+number(archiveTotal||archiveItems.length)+' kết quả'; $('more').hidden=archiveItems.length>=archiveTotal; $('load-more').textContent='Xem thêm tin nhắn';
+  setList(archiveItems.length ? wrapRows(archiveItems,(item,index)=>card(item,null,index,true)) : empty('Không tìm thấy tin nhắn','Thử thay đổi bộ lọc hoặc mở chat trên Zalo PC để ghi nhận thêm.',false));
 }
 function renderMedia() {
+  $('load-more').textContent='Xem thêm media';
   $('result-count').textContent='Hiển thị '+number(mediaItems.length)+' / '+number(mediaTotal)+' tệp'; $('more').hidden=mediaItems.length>=mediaTotal;
-  $('list').innerHTML=mediaItems.length ? wrapRows(mediaItems,item=>{
+  setList(mediaItems.length ? wrapRows(mediaItems,item=>{
     const source=item.url ? safeMediaUrl(item.url) : '/cache?f='+encodeURIComponent(item.f);
     if(!source)return '<article class="media-cell"><p>Đường dẫn tệp không hợp lệ</p></article>';
     const size=item.size>=1048576?(item.size/1048576).toFixed(1)+' MB':Math.round(item.size/1024)+' KB';
-    return '<article class="media-cell"><a href="'+escapeHtml(source)+'" target="_blank" rel="noopener noreferrer" aria-label="Mở '+escapeHtml(item.f)+'">'+(['image','sticker'].includes(item.kind)?'<img loading="lazy" alt="'+escapeHtml(item.f)+'" src="'+escapeHtml(source)+(item.url?'':'&amp;thumb=1')+'">':'<span aria-hidden="true">'+(item.kind==='video'?'▷':'▤')+'</span>')+'</a><div><div class="media-caption"><span>'+escapeHtml((item.ext||item.kind).toUpperCase())+'</span><span>'+size+'</span></div><div class="media-context">'+escapeHtml(conversationLabel(item))+'<br>'+escapeHtml(item.fileName||item.f)+'<br>'+escapeHtml(formatDate(item.ts||item.mtime))+'<br>'+(item.mediaSaved?'Đã lưu trên máy':item.url?'Link gốc · Có thể hết hạn':'Cache Zalo · Chưa ghép tin nhắn')+'</div></div></article>';
-  },true) : empty('Chưa tìm thấy media','Thử bỏ bộ lọc. Tệp chưa ghi nhận trước khi thu hồi có thể không còn.',false);
+    return '<article class="media-cell" data-media-key="'+escapeHtml(source)+'"><a href="'+escapeHtml(source)+'" target="_blank" rel="noopener noreferrer" aria-label="Mở '+escapeHtml(item.f)+'">'+(['image','sticker'].includes(item.kind)?'<img loading="lazy" alt="'+escapeHtml(item.f)+'" src="'+escapeHtml(source)+(item.url?'':'&amp;thumb=1')+'">':'<span aria-hidden="true">'+(item.kind==='video'?'▷':'▤')+'</span>')+'</a><div><div class="media-caption"><span>'+escapeHtml((item.ext||item.kind).toUpperCase())+'</span><span>'+size+'</span></div><div class="media-context">'+escapeHtml(conversationLabel(item))+'<br>'+escapeHtml(item.fileName||item.f)+'<br>'+escapeHtml(formatDate(item.ts||item.mtime))+'<br>'+(item.mediaSaved?'Đã lưu trên máy':item.url?'Link gốc · Có thể hết hạn':'Cache Zalo · Chưa ghép tin nhắn')+'</div>'+downloadStatus(item)+'</div></article>';
+  },true) : empty('Chưa tìm thấy media','Thử bỏ bộ lọc. Tệp chưa ghi nhận trước khi thu hồi có thể không còn.',false));
+}
+let pageLimit=100;
+function setList(html){
+  const list=$('list');if(list.innerHTML===html)return;
+  const anchor=[...list.querySelectorAll('[data-recall-key],[data-msg-id],[data-media-key]')].find(node=>node.getBoundingClientRect().bottom>0);
+  const anchorKey=anchor?.dataset.recallKey||anchor?.dataset.msgId||anchor?.dataset.mediaKey,top=anchor?.getBoundingClientRect().top;
+  const template=document.createElement('template');template.innerHTML=html;
+  const oldContainers=[...list.children],newContainers=[...template.content.children];
+  if(oldContainers.length===newContainers.length && oldContainers.every((node,index)=>node.className===newContainers[index].className && node.matches('.cards,.grid'))){
+    oldContainers.forEach((container,index)=>{
+      const key=node=>node.dataset.recallKey||node.dataset.msgId||node.dataset.mediaKey;
+      const existing=new Map([...container.children].map(node=>[key(node),node]));
+      const ordered=[...newContainers[index].children].map(node=>{const old=existing.get(key(node));return old?.outerHTML===node.outerHTML?old:node;});
+      for(let position=0;position<ordered.length;position++)if(container.children[position]!==ordered[position])container.insertBefore(ordered[position],container.children[position]||null);
+      while(container.children.length>ordered.length)container.lastElementChild.remove();
+    });
+  }else list.replaceChildren(template.content);
+  if(anchorKey && window.scrollY>100){const next=[...list.querySelectorAll('[data-recall-key],[data-msg-id],[data-media-key]')].find(node=>(node.dataset.recallKey||node.dataset.msgId||node.dataset.mediaKey)===anchorKey);if(next)window.scrollBy(0,next.getBoundingClientRect().top-top);}
 }
 async function load(options = {}) {
-  if(options.automatic && busy) return; controller?.abort(); controller = new AbortController(); const currentController = controller; const signal = controller.signal; const current = ++sequence; const selected = tab; const query = queries[selected]; busy = true; $('list').setAttribute('aria-busy','true'); $('refresh').disabled = true; $('load-more').disabled = true;
-  const timeout = setTimeout(() => currentController.abort(), 8000);
-  try {
-    const url = selected === 'recall' ? '/api/recalled' : selected === 'archive' ? '/api/search?q='+encodeURIComponent(query)+'&limit=400&'+filterParams() : '/api/media-cache?limit=200&offset='+(options.more ? mediaItems.length : 0)+'&kind='+encodeURIComponent($('content-filter').value || $('media-filter').value)+'&q='+encodeURIComponent(query)+'&'+filterParams();
-    const [stats,payload,unreadPayload] = await Promise.all([readJson('/api/stats',signal),readJson(url,signal),selected === 'recall' ? Promise.resolve(null) : readJson('/api/recalled',signal)]); if(current !== sequence) return;
-    showConnection(stats); if(!options.more) loadConversations(); $('error').hidden = true;
-    if(unreadPayload) {recallRows = unreadPayload.recalls.flatMap(event => event.items.map(item => ({item,event}))); updateUnread();}
-    if(selected === 'recall') {recallRows = payload.recalls.flatMap(event => event.items.map(item => ({item,event}))); renderRecall();}
-    else if(selected === 'archive') {archiveItems=payload.results; renderArchive();}
-    else {mediaItems = options.more ? mediaItems.concat(payload.items) : payload.items; mediaTotal = payload.total; renderMedia();}
-    $('updated').textContent = 'Cập nhật '+new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-  } catch(error) {if(current !== sequence) return; $('error-text').textContent = signal.aborted ? 'Phản hồi quá chậm. Kiểm tra agent rồi thử lại.' : 'Không tải được dữ liệu. Kiểm tra agent và kết nối localhost.'; $('error').hidden = false; $('connection').dataset.state = 'error'; $('status-text').textContent = 'Không nhận được phản hồi từ agent'; $('connection-description').textContent = 'Dữ liệu đang hiển thị có thể đã cũ. Chưa có xác nhận kết nối mới.'; $('result-count').textContent = 'Chưa cập nhật được dữ liệu'; if(!$('list').querySelector('.card, .media-cell')) $('list').innerHTML = empty('Chưa mở được kho dữ liệu','Kiểm tra cửa sổ agent rồi chọn Thử lại. Dữ liệu đã lưu trên đĩa không bị xóa.',false);}
-  finally {clearTimeout(timeout); if(current === sequence) {busy = false; $('refresh').disabled = false; $('load-more').disabled = false; $('list').setAttribute('aria-busy','false');}}
+  if(options.automatic && busy)return;
+  controller?.abort();controller=new AbortController();const currentController=controller,signal=controller.signal,current=++sequence,selected=tab;
+  busy=true;$('list').setAttribute('aria-busy','true');$('refresh').disabled=true;$('load-more').disabled=true;
+  const timeout=setTimeout(()=>currentController.abort(),15000);
+  try{
+    await migrateSeen();const stats=await readJson('/api/stats',signal);if(current!==sequence)return;
+    showConnection(stats);serverUnread=typeof stats.unread==='number'?stats.unread:null;updateUnread();
+    if(options.automatic && stats.revision && stats.revision===loadedRevision && stats.seenRevision===loadedSeenRevision){$('error').hidden=true;return;}
+    if(options.automatic && stats.revision && loadedRevision && stats.revision!==loadedRevision && window.scrollY>200){pendingRevision=stats.revision;$('new-items').hidden=false;return;}
+    if(options.more && loadedRevision && stats.revision && stats.revision!==loadedRevision){options.more=false;options.automatic=true;}
+    if(options.more)pageLimit+=100;else if(!options.automatic && !options.keepLimit)pageLimit=100;
+    const params=filterParams();if(stats.revision)params.set('snapshot',stats.revision);params.set('q',queries[selected]);params.set('limit',String(selected==='media'?200:100));params.set('offset','0');
+    if(selected==='recall'){params.set('state',$('recall-filter').value);params.set('unread',$('unread-only').checked?'1':'0');params.set('time',$('time-filter').value);}
+    if(selected==='media'){params.set('kind',$('content-filter').value||$('media-filter').value);params.set('offset',String(options.more?mediaItems.length:0));}
+    // Re-read loaded pages when data changes; offset appends are used only on a stable snapshot.
+    const offset=selected==='recall'?recallRows.length:archiveItems.length;
+    if(options.more && selected!=='media')params.set('offset',String(offset));
+    const endpoint=selected==='recall'?'/api/recalled':selected==='archive'?'/api/search':'/api/media-cache';
+    let payload=await readJson(endpoint+'?'+params,signal);if(current!==sequence)return;
+    if((options.automatic || options.keepLimit) && pageLimit>(selected==='media'?200:100)){
+      const pages=[payload];for(let start=selected==='media'?200:100;start<pageLimit;start+=selected==='media'?200:100){params.set('offset',String(start));pages.push(await readJson(endpoint+'?'+params,signal));}
+      if(current!==sequence)return;
+      payload={...payload,recalls:pages.flatMap(page=>page.recalls||[]),results:pages.flatMap(page=>page.results||[]),seen:pages.flatMap(page=>page.seen||[]),items:pages.flatMap(page=>page.items||[])};
+    }
+    $('error').hidden=true;
+    if(selected==='recall'){
+      const rows=payload.recalls.flatMap(event=>event.items.map(item=>({item,event})));
+      recallRows=options.more?recallRows.concat(rows):rows;recallTotal=payload.total??recallRows.length;
+      if(Array.isArray(payload.seen)){for(const {item,event} of rows)seenRecalls.delete(recallKey(item,event));payload.seen.forEach(key=>seenRecalls.add(key));}
+      serverUnread=payload.unread??serverUnread;renderRecall();
+    }else if(selected==='archive'){archiveItems=options.more?archiveItems.concat(payload.results):payload.results;archiveTotal=payload.total??archiveItems.length;renderArchive();}
+    else{mediaItems=options.more?mediaItems.concat(payload.items):payload.items;mediaTotal=payload.total;pageLimit=Math.max(200,mediaItems.length);renderMedia();}
+    if(!options.more && loadedRevision!==stats.revision)loadConversations();
+    loadedRevision=stats.revision;loadedSeenRevision=stats.seenRevision;persistSeen();pendingRevision=null;$('new-items').hidden=true;
+    $('updated').textContent='Cập nhật '+new Date().toLocaleTimeString('vi-VN');
+    if(savedScroll!==null){window.scrollTo(0,savedScroll);savedScroll=null;}
+    savePreferences();
+  }catch(error){if(current!==sequence)return;if(error.status===409 && !options.retried){loadedRevision=null;setTimeout(()=>load({keepLimit:true,retried:true}),0);return;}$('error-text').textContent=signal.aborted?'Phản hồi quá chậm. Hãy thử lại.':'Không tải được dữ liệu. Kiểm tra agent rồi thử lại.';$('error').hidden=false;$('connection').dataset.state='error';$('status-text').textContent='Không nhận được phản hồi từ agent';if(!$('list').querySelector('.card,.media-cell'))$('list').innerHTML=empty('Chưa mở được kho dữ liệu','Kiểm tra agent rồi chọn Thử lại. Dữ liệu trên đĩa vẫn được giữ.',false);}
+  finally{clearTimeout(timeout);if(current===sequence){busy=false;$('refresh').disabled=false;$('load-more').disabled=false;$('list').setAttribute('aria-busy','false');}}
 }
-function search() {queries[tab] = $('query').value; $('clear').hidden = !queries[tab]; clearTimeout(debounce); if(tab === 'recall') renderRecall(); else debounce = setTimeout(() => load(),250);}
+function search() {queries[tab] = $('query').value; $('clear').hidden = !queries[tab]; clearTimeout(debounce); savePreferences();if(tab==='recall')renderRecall();debounce=setTimeout(()=>load(),250);}
 $('query').addEventListener('input',search); $('query').addEventListener('keydown',event => {if(event.key === 'Enter') {clearTimeout(debounce); load();}}); $('clear').addEventListener('click',() => {$('query').value = ''; search(); $('query').focus();});
-for(const id of ['date-from','date-to','conversation-filter','content-filter','time-filter','sort-filter']) $(id).addEventListener('change',()=>tab==='recall'?renderRecall():load());
-for(const id of ['layout-filter','group-filter']) $(id).addEventListener('change',()=>tab==='recall'?renderRecall():tab==='archive'?renderArchive():renderMedia());
-$('reset-filters').addEventListener('click',()=>{for(const id of ['date-from','date-to','conversation-filter','content-filter']) $(id).value=''; $('sort-filter').value='desc'; $('time-filter').value='sent'; $('media-filter').value=''; $('recall-filter').value='all'; tab==='recall'?renderRecall():load();});
-async function loadConversations(){try{const payload=await readJson('/api/conversations',AbortSignal.timeout(5000)); const selected=$('conversation-filter').value; $('conversation-filter').innerHTML='<option value="">Tất cả hội thoại</option>'+payload.items.map(item=>'<option value="'+escapeHtml(item.conversationId)+'">'+escapeHtml(conversationLabel(item))+'</option>').join(''); $('conversation-filter').value=selected;}catch{}}
-loadConversations();
-$('recall-filter').addEventListener('change',renderRecall); $('media-filter').addEventListener('change',() => load()); $('refresh').addEventListener('click',() => load()); $('retry').addEventListener('click',() => load()); $('load-more').addEventListener('click',() => load({more:true}));
-$('list').addEventListener('click',async event => {const readCard = event.target.closest('[data-recall-key]'); if(readCard) markSeen(readCard.dataset.recallKey); const copy = event.target.closest('[data-copy]'); if(copy) {try {await navigator.clipboard.writeText(copyTexts[Number(copy.dataset.copy)] || ''); notify('Đã sao chép nội dung.');} catch {notify('Không sao chép được. Bạn có thể chọn và sao chép nội dung tin.');}} if(event.target.closest('[data-open-archive]')) setTab('archive');});
+for(const id of ['date-from','date-to','conversation-filter','content-filter','time-filter','sort-filter']) $(id).addEventListener('change',()=>{savePreferences();if(tab==='recall')renderRecall();load();});
+for(const id of ['layout-filter','group-filter']) $(id).addEventListener('change',()=>{savePreferences();tab==='recall'?renderRecall():tab==='archive'?renderArchive():renderMedia();});
+$('reset-filters').addEventListener('click',()=>{for(const id of ['date-from','date-to','conversation-filter','content-filter']) $(id).value=''; $('sort-filter').value='desc'; $('time-filter').value='sent'; $('media-filter').value=''; $('recall-filter').value='all';$('unread-only').checked=false;savePreferences();if(tab==='recall')renderRecall();load();});
+async function loadConversations(){try{const payload=await readJson('/api/conversations',AbortSignal.timeout(5000)); const selected=$('conversation-filter').value || preferences.conversation || ''; preferences.conversation=''; $('conversation-filter').innerHTML='<option value="">Tất cả hội thoại</option>'+payload.items.map(item=>'<option value="'+escapeHtml(item.conversationId)+'">'+escapeHtml(conversationLabel(item))+'</option>').join(''); $('conversation-filter').value=selected;}catch{}}
+$('recall-filter').addEventListener('change',()=>{savePreferences();if(tab==='recall')renderRecall();load();});$('unread-only').addEventListener('change',()=>{savePreferences();if(tab==='recall')renderRecall();load();}); $('media-filter').addEventListener('change',() => load()); $('refresh').addEventListener('click',() => load()); $('retry').addEventListener('click',() => load()); $('load-more').addEventListener('click',() => load({more:true}));
+$('list').addEventListener('click',async event => {const readCard = event.target.closest('[data-recall-key]'); if(readCard) markSeen(readCard.dataset.recallKey); const retry=event.target.closest('[data-retry-media]');if(retry){try{await updateRequest('/api/media/retry',{msgId:retry.dataset.retryMedia});await load();}catch(error){notify(error.message);}} const copy = event.target.closest('[data-copy]'); if(copy) {try {await navigator.clipboard.writeText(copyTexts[Number(copy.dataset.copy)] || ''); notify('Đã sao chép nội dung.');} catch {notify('Không sao chép được. Bạn có thể chọn và sao chép nội dung tin.');}} if(event.target.closest('[data-open-archive]')) setTab('archive');});
 $('list').addEventListener('error',event => {if(event.target.tagName === 'IMG') {event.target.hidden = true; const note=event.target.closest('.message-media')?.querySelector('.media-unavailable'); if(note) note.hidden=false;}},true);
 let updateTarget=null, updateRequestToken=null, updating=false;
 async function updateRequest(endpoint,input={}) {
@@ -263,7 +334,35 @@ $('apply-update').addEventListener('click',async()=>{
   }catch(error){$('update-message').textContent=error.message;}
   finally{updating=false;$('apply-update').disabled=false;$('close-update').disabled=false;$('apply-update').hidden=true;}
 });
-load(); setInterval(() => {if($('auto').checked && !document.hidden && tab !== 'media') load({automatic:true});},4000);
+const preferenceIds=['date-from','date-to','content-filter','time-filter','sort-filter','layout-filter','group-filter','recall-filter','media-filter'];
+function savePreferences(){try{localStorage.setItem('zcap-view-v2',JSON.stringify({tab,queries,values:Object.fromEntries(preferenceIds.map(id=>[id,$(id).value])),conversation:$('conversation-filter').value,loaded:tab==='recall'?Math.max(100,recallRows.length):tab==='archive'?Math.max(100,archiveItems.length):Math.max(200,mediaItems.length),unread:$('unread-only').checked,auto:$('auto').checked,scroll:window.scrollY}));}catch{}}
+for(const id of preferenceIds)if(typeof preferences.values?.[id]==='string')$(id).value=preferences.values[id];
+if(preferences.queries && typeof preferences.queries==='object')for(const key of Object.keys(queries))if(typeof preferences.queries[key]==='string')queries[key]=preferences.queries[key];
+$('unread-only').checked=preferences.unread===true;if(typeof preferences.auto==='boolean')$('auto').checked=preferences.auto;
+if(Number.isFinite(preferences.scroll))savedScroll=preferences.scroll;
+let scrollTimer;window.addEventListener('scroll',()=>{clearTimeout(scrollTimer);scrollTimer=setTimeout(savePreferences,200);},{passive:true});
+$('auto').addEventListener('change',savePreferences);
+$('new-items').addEventListener('click',async()=>{window.scrollTo(0,0);await load({keepLimit:true});});
+$('retry-storage').addEventListener('click',async()=>{try{await updateRequest('/api/storage/retry');await load();notify('Đã thử lưu lại dữ liệu.');}catch(error){notify(error.message);}});
+let gallery=[],galleryIndex=0;
+function showImage(){const image=$('image-preview');image.classList.remove('zoomed');$('image-zoom').textContent='Phóng to';$('image-error').hidden=true;image.src=gallery[galleryIndex].src;image.alt=gallery[galleryIndex].alt||'Ảnh đã lưu';$('image-position').textContent=(galleryIndex+1)+' / '+gallery.length;$('image-prev').disabled=galleryIndex===0;$('image-next').disabled=galleryIndex===gallery.length-1;}
+$('list').addEventListener('click',event=>{const image=event.target.closest('a')?.querySelector('img');if(!image)return;event.preventDefault();gallery=[...$('list').querySelectorAll('a img')].filter(item=>!item.hidden).map(item=>({src:item.closest('a').href,alt:item.alt}));galleryIndex=gallery.findIndex(item=>item.src===image.closest('a').href);if(galleryIndex<0)return;showImage();$('image-dialog').showModal();});
+$('image-close').onclick=()=>$('image-dialog').close();$('image-prev').onclick=()=>{if(galleryIndex>0){galleryIndex--;showImage();}};$('image-next').onclick=()=>{if(galleryIndex<gallery.length-1){galleryIndex++;showImage();}};
+$('image-zoom').onclick=()=>{$('image-preview').classList.toggle('zoomed');$('image-zoom').textContent=$('image-preview').classList.contains('zoomed')?'Vừa màn hình':'Phóng to';};
+$('image-preview').onerror=()=>{$('image-error').hidden=false;};
+$('image-dialog').addEventListener('keydown',event=>{if(event.key==='ArrowLeft')$('image-prev').click();if(event.key==='ArrowRight')$('image-next').click();});
+const bytes=value=>new Intl.NumberFormat('vi-VN',{maximumFractionDigits:1}).format(value/1024**2)+' MiB';
+async function storageInfo(){const info=await readJson('/api/storage',AbortSignal.timeout(10000));$('storage-summary').textContent='Tin nhắn và chỉ mục: '+bytes(info.recordBytes)+' · File đã lưu: '+bytes(info.mediaBytes)+' ('+number(info.mediaFiles)+' tệp) · Cache ảnh tạo lại: '+bytes(info.cacheBytes);$('cache-limit').value=info.cacheLimitMiB;}
+$('open-storage').onclick=async()=>{$('storage-dialog').showModal();$('storage-message').textContent='Đang tính dung lượng…';try{await storageInfo();$('storage-message').textContent='';}catch{$('storage-message').textContent='Không đọc được thông tin dung lượng. Hãy mở lại.';}};
+$('storage-close').onclick=()=>$('storage-dialog').close();
+for(const [id,endpoint,input] of [['save-cache-limit','/api/storage/settings',()=>({cacheLimitMiB:Number($('cache-limit').value)})],['clean-cache','/api/storage/clean',()=>({mode:'limit'})],['clear-cache','/api/storage/clean',()=>({mode:'all'})]])$(id).onclick=async()=>{const button=$(id);button.disabled=true;try{const answer=await updateRequest(endpoint,input());await storageInfo();$('storage-message').textContent='Đã hoàn tất'+(answer.removed!==undefined?' · Đã dọn '+answer.removed+' tệp cache.':'.');}catch(error){$('storage-message').textContent=error.message;}finally{button.disabled=false;}};
+$('restore-select').onclick=()=>$('restore-file').click();
+$('restore-file').onchange=()=>{const file=$('restore-file').files[0];$('restore-confirm').hidden=!file;$('restore-name').textContent=file?'Nhập bổ sung từ '+file.name+' ('+bytes(file.size)+')?':'';};
+$('restore-apply').onclick=async()=>{const file=$('restore-file').files[0];if(!file)return;const button=$('restore-apply');button.disabled=true;$('storage-close').disabled=true;$('storage-message').textContent='Đang kiểm tra và nhập bản sao lưu…';
+try{if(!updateRequestToken){const status=await readJson('/api/update/status',AbortSignal.timeout(8000));updateRequestToken=status.token;}const response=await fetch('/api/restore',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Zcap-Update-Token':updateRequestToken},body:file,signal:AbortSignal.timeout(600000)});const answer=await response.json();if(!response.ok)throw new Error(answer.error||'Khôi phục chưa hoàn tất.');$('restore-confirm').hidden=true;$('restore-file').value='';$('storage-message').textContent='Đã nhập '+number(answer.restored)+' bản ghi.';await storageInfo();await load();}catch(error){$('storage-message').textContent=error.message;}finally{button.disabled=false;$('storage-close').disabled=false;}};
+$('storage-dialog').addEventListener('cancel',event=>{if($('restore-apply').disabled)event.preventDefault();});
+loadConversations().finally(()=>setTab(labels[preferences.tab]?preferences.tab:'recall'));
+setInterval(()=>{if($('auto').checked && !document.hidden)load({automatic:true});},4000);
 </script>
 </body>
 </html>

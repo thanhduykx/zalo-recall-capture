@@ -435,3 +435,14 @@ Nếu chỉ còn dòng “Tin nhắn đã được thu hồi”, dashboard báo 
 - `recall-originals.mjs`: đối chiếu bản gốc cùng ID và loại sự kiện thu hồi trùng.
 - `hook.js`: quan sát kho tin nhắn và hiển thị overlay trong Zalo PC.
 - `tests/`: fixture, kiểm tra hồi quy và kiểm tra live.
+
+
+## Archive API 1.4
+
+`GET /api/stats` returns an instance-scoped `revision`, `seenRevision`, `unread`, and storage health. Clients poll stats and request a data page only when needed. Archive search caches its projected rows until the revision changes; filtering/sorting remain in memory. This is not a disk-backed full-text index.
+
+`GET /api/recalled` accepts `limit` (default 100, max 500), `offset`, `q`, `from`, `to`, `conversation`, `kind`, `state`, `unread=1`, `time=sent|recall` and `sort`. The response includes `recalls`, `total`, `unread`, and keys seen on that page. Each item carries a stable `recallKey`. `GET /api/search` additionally returns `total` and accepts `offset`. Existing item fields remain available; consumers requiring the full archive must paginate.
+
+Mutation routes `/api/read`, `/api/media/retry`, `/api/storage/retry`, `/api/storage/settings`, `/api/storage/clean` require same-origin JSON POST and the `X-Zcap-Update-Token` from `/api/update/status`. `/api/restore` requires the same origin/token with `application/octet-stream`; it streams a gzip upload into a bounded staging parser. `/api/backup` streams the archive gzip; `/api/storage` returns storage usage. Archive management rejects overlapping maintenance operations. Read synchronization is scoped to the same agent/data folder.
+
+JSONL writes batch up to 250 pending records, sync each batch to disk, retain failed batches, and bound each writer to 10,000 queued records. On overflow, the UI reports an error and explicit storage retry writes the in-memory archive again. A forced process kill or power failure before persistence can still lose pending records; normal SIGINT/SIGTERM attempts to flush them. This does not make JSONL transactional.
