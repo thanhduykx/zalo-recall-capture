@@ -73,7 +73,7 @@ dialog{color:var(--fg);background:var(--surface);border:1px solid var(--line);bo
 
 </main>
 </div>
-<dialog id="update-dialog" aria-labelledby="update-title"><h2 id="update-title">Cập nhật Zalo Recall</h2><p id="update-message" role="status">Đang kiểm tra bản mới…</p><p class="update-note">Dữ liệu tin nhắn được giữ lại. Khi cài bản mới, kết nối Zalo sẽ được mở lại. Hãy hoàn tất việc đang làm trước khi cập nhật.</p><div class="update-actions"><button type="button" id="close-update">Đóng</button><button type="button" id="apply-update" class="primary" hidden>Cập nhật và mở lại</button></div></dialog>
+<dialog id="update-dialog" aria-labelledby="update-title"><h2 id="update-title">Cập nhật Zalo Recall</h2><p id="update-message" role="status">Đang kiểm tra bản mới…</p><p class="update-note">Dữ liệu tin nhắn được giữ lại. Nếu có bản mới, app tự tải, cài và mở lại kết nối Zalo.</p><div class="update-actions"><button type="button" id="close-update">Đóng</button></div></dialog>
 <dialog id="image-dialog" aria-label="Xem ảnh"><div class="dialog-tools"><button type="button" id="image-prev" aria-label="Ảnh trước">← Trước</button><span id="image-position" role="status"></span><button type="button" id="image-next" aria-label="Ảnh tiếp theo">Tiếp →</button><button type="button" id="image-zoom">Phóng to</button><button type="button" id="image-close">Đóng</button></div><div id="image-stage"><img id="image-preview" alt="Ảnh đang xem"></div><p id="image-error" role="alert" hidden>Không tải được ảnh. Link gốc có thể đã hết hạn.</p></dialog>
 <dialog id="storage-dialog" aria-labelledby="storage-title"><div class="dialog-tools"><h2 id="storage-title">Dung lượng &amp; sao lưu</h2><button type="button" id="storage-close">Đóng</button></div><div id="storage-summary" class="storage-summary"></div><p id="storage-message" role="status"></p><label>Giới hạn cache ảnh tạo lại (MiB)<input class="select" id="cache-limit" type="number" min="16" max="16384" step="1" value="512"></label><div class="storage-actions"><button type="button" id="save-cache-limit">Lưu giới hạn</button><button type="button" id="clean-cache">Dọn theo giới hạn</button><button type="button" id="clear-cache">Xóa cache ảnh tạo lại</button></div><p>Chỉ dọn ảnh xem trước do công cụ tạo. Tin nhắn, file đã lưu và cache gốc của Zalo được giữ lại.</p><div class="storage-actions"><a href="/api/backup" download id="backup-download">Tải bản sao lưu</a><button type="button" id="restore-select">Khôi phục từ bản sao lưu</button><input type="file" id="restore-file" accept=".gz,.zcap.gz" hidden></div><p>Bản sao lưu chứa tin nhắn và file đính kèm đã lưu, không chứa khóa hay cấu hình kết nối. Khôi phục nhập bổ sung và giữ bản gốc đang có. Giới hạn giải nén: 2 GiB.</p><div id="restore-confirm" hidden><p id="restore-name"></p><button type="button" class="primary" id="restore-apply">Nhập bản sao lưu đã chọn</button></div></dialog>
 <div class="toast" id="toast" role="status" hidden></div>
@@ -303,25 +303,29 @@ async function loadConversations(){try{const payload=await readJson('/api/conver
 $('recall-filter').addEventListener('change',()=>{savePreferences();if(tab==='recall')renderRecall();load();});$('unread-only').addEventListener('change',()=>{savePreferences();if(tab==='recall')renderRecall();load();}); $('media-filter').addEventListener('change',() => load()); $('refresh').addEventListener('click',() => load()); $('retry').addEventListener('click',() => load()); $('load-more').addEventListener('click',() => load({more:true}));
 $('list').addEventListener('click',async event => {const readCard = event.target.closest('[data-recall-key]'); if(readCard) markSeen(readCard.dataset.recallKey); const retry=event.target.closest('[data-retry-media]');if(retry){try{await updateRequest('/api/media/retry',{msgId:retry.dataset.retryMedia});await load();}catch(error){notify(error.message);}} const copy = event.target.closest('[data-copy]'); if(copy) {try {await navigator.clipboard.writeText(copyTexts[Number(copy.dataset.copy)] || ''); notify('Đã sao chép nội dung.');} catch {notify('Không sao chép được. Bạn có thể chọn và sao chép nội dung tin.');}} if(event.target.closest('[data-open-archive]')) setTab('archive');});
 $('list').addEventListener('error',event => {if(event.target.tagName === 'IMG') {event.target.hidden = true; const note=event.target.closest('.message-media')?.querySelector('.media-unavailable'); if(note) note.hidden=false;}},true);
-let updateTarget=null, updateRequestToken=null, updating=false;
+let updateRequestToken=null, updating=false, updateCheck=0;
 async function updateRequest(endpoint,input={}) {
   if(!updateRequestToken){const status=await readJson('/api/update/status',AbortSignal.timeout(8000)); updateRequestToken=status.token;}
   const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-Zcap-Update-Token':updateRequestToken},body:JSON.stringify(input),signal:AbortSignal.timeout(60000)});
   const payload=await response.json();if(!response.ok)throw new Error(payload.error || 'Chưa thực hiện được cập nhật.');return payload;
 }
 $('check-update').addEventListener('click',async()=>{
-  $('update-dialog').showModal();$('apply-update').hidden=true;$('update-message').textContent='Đang kiểm tra bản mới…';updateTarget=null;
+  const check=++updateCheck, cancelled=()=>check!==updateCheck||!$('update-dialog').open;
+  $('update-dialog').showModal();$('update-message').textContent='Đang kiểm tra bản mới…';
   try{const result=await updateRequest('/api/update/check');
-    if(result.available){updateTarget=result.target;$('update-message').textContent='Có bản mới '+result.latest+' · '+result.behind+' thay đổi. Bản hiện tại: '+result.current+'.';$('apply-update').hidden=false;}
+    // Closing the dialog while checking cancels the installation.
+    if(cancelled())return;
+    if(result.available)await installUpdate(result);
     else $('update-message').textContent='Bạn đang dùng bản mới nhất'+(result.current?' · '+result.current:'')+'.';
-  }catch(error){$('update-message').textContent=error.message;}
+  }catch(error){if(!cancelled())$('update-message').textContent=error.message;}
 });
 $('close-update').addEventListener('click',()=>{if(!updating)$('update-dialog').close();});
 $('update-dialog').addEventListener('cancel',event=>{if(updating)event.preventDefault();});
-$('apply-update').addEventListener('click',async()=>{
-  if(!updateTarget||updating)return;updating=true;$('apply-update').disabled=true;$('close-update').disabled=true;
+async function installUpdate({target,latest}){
+  if(updating)return;updating=true;$('close-update').disabled=true;
+  $('update-message').textContent='Đang tải bản mới '+latest+'…';
   try{
-    await updateRequest('/api/update/apply',{target:updateTarget});
+    await updateRequest('/api/update/apply',{target});
     for(let attempt=0;attempt<150;attempt++){
       await new Promise(resolve=>setTimeout(resolve,2000));
       try{const status=await readJson('/api/update/status',AbortSignal.timeout(3000));
@@ -331,9 +335,8 @@ $('apply-update').addEventListener('click',async()=>{
       }catch(error){if(error.message && !/fetch|network|timeout|abort|HTTP/i.test(error.message))throw error; $('update-message').textContent='Đang đợi ứng dụng kết nối lại…';}
     }
     throw new Error('Cập nhật mất nhiều thời gian. Mở lại app bằng shortcut để kiểm tra.');
-  }catch(error){$('update-message').textContent=error.message;}
-  finally{updating=false;$('apply-update').disabled=false;$('close-update').disabled=false;$('apply-update').hidden=true;}
-});
+  }finally{updating=false;$('close-update').disabled=false;}
+}
 const preferenceIds=['date-from','date-to','content-filter','time-filter','sort-filter','layout-filter','group-filter','recall-filter','media-filter'];
 function savePreferences(){try{localStorage.setItem('zcap-view-v2',JSON.stringify({tab,queries,values:Object.fromEntries(preferenceIds.map(id=>[id,$(id).value])),conversation:$('conversation-filter').value,loaded:tab==='recall'?Math.max(100,recallRows.length):tab==='archive'?Math.max(100,archiveItems.length):Math.max(200,mediaItems.length),unread:$('unread-only').checked,auto:$('auto').checked,scroll:window.scrollY}));}catch{}}
 for(const id of preferenceIds)if(typeof preferences.values?.[id]==='string')$(id).value=preferences.values[id];
