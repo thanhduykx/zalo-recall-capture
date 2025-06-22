@@ -184,7 +184,10 @@ const CONVERSATIONS_LOG = path.join(DATA_DIR,'conversations.jsonl');
 function noteConversation(record, persist = true) {
   if (!record?.conversationId) return;
   const id = String(record.conversationId), previous = conversations.get(id) || {}, next = {...previous};
-  if (typeof record.convName === 'string' && record.convName.trim()) next.convName = record.convName.slice(0,256);
+  // Skip placeholder self-names (convName equal to the id, with or without the 'g'
+  // group prefix): they are not real names and only mask a later real one.
+  const rawName = typeof record.convName === 'string' ? record.convName.trim() : '';
+  if (rawName && rawName !== id && 'g' + rawName !== id && rawName !== 'g' + id) next.convName = rawName.slice(0,256);
   if (typeof record.isGroup === 'boolean') next.isGroup = record.isGroup;
   if (JSON.stringify(previous) !== JSON.stringify(next)) {conversations.set(id,next); if (persist) {conversationStream.write(JSON.stringify({conversationId:id,...next})+'\n');changed();}}
 }
@@ -607,9 +610,25 @@ class CDP {
       setTimeout(() => { if (this.pending.has(id)) { this.pending.delete(id); reject(new Error("timeout " + method)); } }, 15000);
     });
   }
+  // Fire a CDP method but never let a slow/unsupported target block or reject the
+  // caller: resolves true if it succeeded within `ms`, false otherwise. The pending
+  // request keeps its own catch so a late rejection never surfaces as unhandled.
+  sendSoft(method, params, ms = 4000) {
+    const p = this.send(method, params);
+    p.catch(() => {});
+    return Promise.race([
+      p.then(() => true, () => false),
+      new Promise((r) => setTimeout(() => r(false), ms)),
+    ]);
+  }
   async setup() {
     if(this.targetType!=='page'){
-      await this.send('Network.enable');
+      // Workers (dedicated/shared/service) may start paused on attach and some reject
+      // Network.enable outright. Release any debugger pause, then enable Network as a
+      // best effort so a worker that cannot expose it is simply skipped instead of
+      // failing the attach every cycle (the old await rejected -> 15s timeout spam).
+      await this.sendSoft('Runtime.runIfWaitingForDebugger');
+      await this.sendSoft('Network.enable');
       return;
     }
     await this.send("Runtime.enable");
