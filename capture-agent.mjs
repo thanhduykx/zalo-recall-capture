@@ -380,6 +380,9 @@ function onReaction(rec) {
 function onControl(rec) {
   if (!rec || typeof rec.act !== 'string' || !rec.act) return;
   if (rec.conversationId && rec.convName) noteConversation({ conversationId: rec.conversationId, convName: rec.convName, isGroup: rec.isGroup !== false });
+  // learn the actor's display name from the event so join/leave rows resolve a name
+  // (instead of a raw uid) everywhere nameOf() is used, now and for past records.
+  if (rec.actorUid && rec.actorName) noteName(rec.actorUid, rec.actorName);
   const entry = {
     at: rec._at || Date.now(),
     act: String(rec.act).slice(0, 64),

@@ -134,7 +134,27 @@ export function projectSocketMessages(payload,at=Date.now()) {
         const conv=id(inner.groupId||inner.destId||item.idTo||item.uidFrom);
         if((target||targetCli)&&conv)records.push({kind:'recall',at,data:{type:'WIRE_RECALL',recallReason:act.includes('delete_everyone')?'delete_everyone':act.includes('vanish')?'vanish':'undo',msgIds:[target||targetCli],cliMsgIds:targetCli?[targetCli]:undefined,conversationId:conv,fromUid:id(inner.sourceId||inner.uidFrom||item.uidFrom)||undefined}});
       }else if(act&&groupId){
-        records.push({kind:'control',at,data:{act,conversationId:groupId,convName:groupName,actorUid:id(inner.sourceId||inner.creatorId||item.uidFrom)||'',isGroup:true,ts:timestampMs(item.ts)||at}});
+        const actorUid=id(inner.sourceId||inner.creatorId||item.uidFrom)||'';
+        let actorName='';
+        for(const nk of ['sourceName','dName','fromName','creatorName','name']){
+          const nv=inner[nk];
+          if(typeof nv==='string'&&nv.trim()){actorName=nv.trim().slice(0,256);break;}
+        }
+        if(!actorName){ // some join/leave events carry affected members with names
+          for(const mk of ['updateMembers','memberInfos','members','memVerList','mems']){
+            const arr=inner[mk];
+            if(!Array.isArray(arr))continue;
+            for(const mem of arr){
+              if(!mem||typeof mem!=='object')continue;
+              const mid=id(mem.id||mem.uid||mem.userId);
+              const raw=mem.dName||mem.name||mem.displayName;
+              const mn=typeof raw==='string'?raw.trim():'';
+              if(mn){actorName=mn.slice(0,256);if(mid&&mid===actorUid)break;}
+            }
+            if(actorName)break;
+          }
+        }
+        records.push({kind:'control',at,data:{act,conversationId:groupId,convName:groupName,actorUid,actorName:actorName||undefined,isGroup:true,ts:timestampMs(item.ts)||at}});
       }
     }
   }
