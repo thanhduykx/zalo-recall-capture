@@ -19,6 +19,7 @@ import { spawn } from "node:child_process";
 import { jxlToPng, isJxl } from "./jxl.mjs";
 import { CdpPipe } from './cdp-pipe.mjs';
 import { MitmTransport } from './mitm-transport.mjs';
+import { readZaloNameCache } from './name-cache.mjs';
 import { resolveRecallOriginal, unseenRecallIds, mergeCapturedOriginal } from './recall-originals.mjs';
 import { mediaCandidates, mediaView, storedMediaExtension, trustedMediaUrl } from './message-media.mjs';
 import { timestampMs, sentTime, recallTimeline, newestFirst } from './message-time.mjs';
@@ -509,6 +510,7 @@ function handleRecord(obj) {
   else if (kind === "conversation") {noteConversation(data);}
   else if (kind === "reaction") { data._at = at; onReaction(data); }
   else if (kind === "control") { data._at = at; onControl(data); }
+  else if (kind === "names") { if (Array.isArray(data)) { let learned = 0; for (const p of data) { if (Array.isArray(p) && p[0] != null && p[1]) { noteName(p[0], p[1]); learned++; } } if (learned) changed(); } }
   else if (kind === "flow") {
     const entry = { at: at || Date.now(), ...data };
     flows.push(entry);
@@ -1164,6 +1166,18 @@ const VIEWER_HTML = fs.readFileSync(path.join(__dir, "viewer.html"), "utf8");
 
 // ---------- boot ------------------------------------------------------------
 await loadExisting();
+// Resolve uids to names from Zalo's own local profile cache (read-only, local
+// file, no network / API calls). Runs at boot and refreshes so names cached as
+// the user browses get picked up without a restart.
+function refreshZaloNames() {
+  try {
+    let learned = 0;
+    readZaloNameCache((uid, name) => { noteName(uid, name); learned++; }, log);
+    if (learned) { log(`name-cache: ${learned} names from local cache`); changed(); }
+  } catch (e) { log('name-cache: refresh failed: ' + (e && e.message)); }
+}
+refreshZaloNames();
+setInterval(refreshZaloNames, 5 * 60 * 1000).unref();
 // Start receiving before a potentially slow disk-cache scan; the first socket
 // handshake can otherwise pass while the synchronous index blocks startup.
 setTimeout(()=>buildMediaIndex().catch(()=>log('media cache index unavailable')),10000).unref();
