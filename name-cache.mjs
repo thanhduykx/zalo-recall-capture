@@ -25,10 +25,7 @@ function storageDbPath() {
   return path.join(appdata, "ZaloData", "Database", "_production", "Storage.db");
 }
 
-function pickName(val) {
-  let o;
-  try { o = JSON.parse(val); } catch { return null; }
-  if (!o || typeof o !== "object") return null;
+function pickName(o) {
   const n = o.zName || o.dName || o.displayName || o.name;
   if (typeof n !== "string") return null;
   const t = n.trim();
@@ -36,10 +33,19 @@ function pickName(val) {
   return t.slice(0, 256);
 }
 
-// Reads the local name cache and invokes onName(uid, name) for each resolved
-// pair. Returns the number learned. Never throws: on any error it logs and
-// returns 0, so the capture agent is never destabilised by it.
-export function readZaloNameCache(onName, logger = () => {}, dbPath = storageDbPath()) {
+function pickAvatar(o) {
+  const a = o.avatar || o.avatarUrl || o.avt;
+  if (typeof a !== "string") return null;
+  const t = a.trim();
+  if (!/^https?:\/\//i.test(t)) return null;
+  return t.slice(0, 1024);
+}
+
+// Reads the local profile cache and invokes onProfile(uid, { name, avatar })
+// for each row that yields at least a name. Returns the number learned. Never
+// throws: on any error it logs and returns 0, so the capture agent is never
+// destabilised by it.
+export function readZaloProfileCache(onProfile, logger = () => {}, dbPath = storageDbPath()) {
   if (!DatabaseSync) { logger("name-cache: node:sqlite unavailable"); return 0; }
 
   const src = dbPath;
@@ -62,8 +68,12 @@ export function readZaloNameCache(onName, logger = () => {}, dbPath = storageDbP
     for (const r of rows) {
       const uid = String(r.key || "").slice(2);
       if (!/^\d{6,}$/.test(uid)) continue;
-      const name = pickName(r.val);
-      if (name) { try { onName(uid, name); count++; } catch { /* onName must not break the loop */ } }
+      let o;
+      try { o = JSON.parse(r.val); } catch { continue; }
+      if (!o || typeof o !== "object") continue;
+      const name = pickName(o);
+      if (!name) continue;
+      try { onProfile(uid, { name, avatar: pickAvatar(o) || undefined }); count++; } catch { /* must not break the loop */ }
     }
   } catch (e) {
     logger("name-cache: read failed: " + (e && e.message));
@@ -72,4 +82,9 @@ export function readZaloNameCache(onName, logger = () => {}, dbPath = storageDbP
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best effort */ }
   }
   return count;
+}
+
+// Back-compat convenience: name-only view over the profile cache.
+export function readZaloNameCache(onName, logger = () => {}, dbPath = storageDbPath()) {
+  return readZaloProfileCache((uid, p) => onName(uid, p.name), logger, dbPath);
 }

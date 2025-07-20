@@ -134,7 +134,15 @@ details[open]>summary::before{content:"▾ "}
 .card.unread-card{border-left:3px solid var(--danger)}
 .card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .sender{display:flex;gap:10px;align-items:center;min-width:0}
-.avatar{display:grid;place-items:center;width:34px;height:34px;flex-shrink:0;border-radius:11px;background:var(--accent-soft);color:var(--accent);font-weight:700;font-size:14px}
+.avatar{display:grid;place-items:center;width:34px;height:34px;flex-shrink:0;border-radius:11px;background:var(--accent-soft);color:var(--accent);font-weight:700;font-size:14px;overflow:hidden}
+.avatar img{width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.ev-avatar{width:18px;height:18px;border-radius:6px;object-fit:cover;vertical-align:middle;margin-right:5px}
+.file-row{display:flex;align-items:center;gap:12px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);margin-bottom:8px}
+.file-row .file-ico{width:34px;height:34px;flex-shrink:0;display:grid;place-items:center;border-radius:10px;background:var(--accent-soft);color:var(--accent);font-size:16px}
+.file-row .file-main{min-width:0;flex:1}
+.file-row .file-name{font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.file-row .file-meta{font-size:12px;color:var(--faint);margin-top:2px}
+.file-row a.file-dl{flex-shrink:0;font-size:12px;color:var(--accent);text-decoration:none;border:1px solid var(--line);padding:6px 10px;border-radius:9px}
 .sender strong{font-size:13px;overflow-wrap:anywhere}
 .time{font-size:11px;color:var(--faint)}
 .card-badges{display:flex;align-items:center;gap:7px;flex-shrink:0}
@@ -262,6 +270,7 @@ dialog h2{margin:0;font-size:19px;letter-spacing:-.3px}
     <button type="button" class="active" data-tab="recall" aria-current="page"><span class="nav-icon" aria-hidden="true">↶</span>Tin thu hồi<span class="unread-count" id="unread-count" hidden></span></button>
     <button type="button" data-tab="archive"><span class="nav-icon" aria-hidden="true">▤</span>Kho tin nhắn</button>
     <button type="button" data-tab="media"><span class="nav-icon" aria-hidden="true">▧</span>Ảnh &amp; media</button>
+    <button type="button" data-tab="files"><span class="nav-icon" aria-hidden="true">🖿</span>Tệp đã chia sẻ</button>
   </nav>
   <a class="help-link" href="https://github.com/thanhduykx/zalo-recall-capture#readme" target="_blank" rel="noopener noreferrer">Hướng dẫn ↗</a>
 </aside>
@@ -310,12 +319,13 @@ const $ = id => document.getElementById(id);
 const number = value => Number(value || 0).toLocaleString('vi-VN');
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const formatDate = timestamp => {const value = Number(timestamp); if (!value) return 'Không rõ thời gian'; const date = new Date(value < 1e11 ? value * 1000 : value); return Number.isNaN(date.valueOf()) ? 'Không rõ thời gian' : date.toLocaleString('vi-VN', {day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'Asia/Ho_Chi_Minh'});};
-const labels = {recall:['Tin thu hồi','Đối chiếu bản gốc theo ID; preview sidebar được hiển thị riêng.'],archive:['Kho tin nhắn','Tìm trong nội dung công cụ đã lưu qua các phiên.'],media:['Ảnh & media','Các tệp còn trong bộ nhớ đệm Zalo trên máy này.']};
-let tab = 'recall', queries = {recall:'',archive:'',media:''}, controller, sequence = 0, busy = false, debounce, toastTimer;
+const labels = {recall:['Tin thu hồi','Đối chiếu bản gốc theo ID; preview sidebar được hiển thị riêng.'],archive:['Kho tin nhắn','Tìm trong nội dung công cụ đã lưu qua các phiên.'],media:['Ảnh & media','Các tệp còn trong bộ nhớ đệm Zalo trên máy này.'],files:['Tệp đã chia sẻ','Chỉ mục tệp đọc từ bộ nhớ đệm Zalo trên máy này (read-only).']};
+let tab = 'recall', queries = {recall:'',archive:'',media:'',files:''}, controller, sequence = 0, busy = false, debounce, toastTimer;
 let archiveItems = [], archiveTotal = 0, recallTotal = 0, serverUnread = null, loadedRevision = null, loadedSeenRevision = null, pendingRevision = null;
 let savedScroll = null, restoringView=true;
 let preferences = {};try{preferences=JSON.parse(localStorage.getItem('zcap-view-v2')||'{}');}catch{}
 let recallRows = [], copyTexts = [], mediaItems = [], mediaTotal = 0;
+let fileItems = [], fileTotal = 0;
 
 let seenRecalls = new Set();
 try {const saved = JSON.parse(localStorage.getItem('zcap-seen-recalls-v1') || '[]'); if(Array.isArray(saved)) seenRecalls = new Set(saved.filter(key => typeof key === 'string'));} catch {}
@@ -362,6 +372,7 @@ function showConnection(stats) {
 }
 function rowState(item) {return item.source === 'sidebar' ? 'preview' : item.recovered ? 'recovered' : 'missing';}
 function empty(title, description, action) {return '<div class="empty"><div class="empty-icon" aria-hidden="true">↶</div><h3>'+escapeHtml(title)+'</h3><p>'+escapeHtml(description)+'</p>'+(action ? '<button type="button" class="primary" data-open-archive>Đến kho tin nhắn</button>' : '')+'</div>';}
+function avatarHtml(url, name) {const letter = escapeHtml(Array.from(String(name || '?'))[0] || '?'); return url ? '<span class="avatar"><img src="'+escapeHtml(url)+'" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.closest(\'.avatar\').textContent=\''+letter.replace(/'/g,'')+'\'"></span>' : '<span class="avatar" aria-hidden="true">'+letter+'</span>';}
 function cardTime(item,event) {
   if(!event) return 'Gửi '+formatDate(item.ts);
   if(event.type === 'HISTORY_RECALL') {
@@ -406,7 +417,7 @@ function card(item, event, index, archive) {
   const unread = !!event && !seenRecalls.has(key);
   const readButton = unread ? '<button type="button" class="new-badge" data-read="'+escapeHtml(key)+'" aria-label="Đánh dấu tin đã xem">Mới</button>' : '';
   return `<article class="card ${state === 'missing' ? 'missing-card ' : ''}${unread ? 'unread-card' : ''}" data-msg-id="${escapeHtml(item.msgId||'')}" ${key ? 'data-recall-key="'+escapeHtml(key)+'"' : ''}>
-    <div class="card-top"><div class="sender"><span class="avatar" aria-hidden="true">${escapeHtml(Array.from(String(name))[0] || '?')}</span><div><strong>${escapeHtml(name)}</strong><div class="time">${escapeHtml(cardTime(item,event))}</div></div></div><div class="card-badges">${readButton}${recallReasonBadge(item,event)}<span class="badge ${state === 'recovered' ? 'good' : state === 'missing' ? 'warn' : 'preview'}">${badge}</span></div></div>
+    <div class="card-top"><div class="sender">${avatarHtml(item.fromAvatar, name)}<div><strong>${escapeHtml(name)}</strong><div class="time">${escapeHtml(cardTime(item,event))}</div></div></div><div class="card-badges">${readButton}${recallReasonBadge(item,event)}<span class="badge ${state === 'recovered' ? 'good' : state === 'missing' ? 'warn' : 'preview'}">${badge}</span></div></div>
     <div class="conversation-label">${escapeHtml(conversationLabel(item,event))}</div>${renderQuote(item)}${body}${renderEditHistory(item)}${renderMessageMedia(item,media)}${downloadStatus(item)}${renderLinks(item)}${renderReactions(item)}<div class="card-bottom"><span title="${escapeHtml(origin)}">${state === 'preview' ? 'Bản xem trước có thể bị cắt ngắn.' : ''}</span>${copy}</div></article>`;
 }
 function downloadStatus(item){
@@ -488,6 +499,19 @@ function renderMedia() {
     return '<article class="media-cell" data-media-key="'+escapeHtml(source)+'"><a href="'+escapeHtml(source)+'" target="_blank" rel="noopener noreferrer" aria-label="Mở '+escapeHtml(item.f)+'">'+(['image','sticker'].includes(item.kind)?'<img loading="lazy" alt="'+escapeHtml(item.f)+'" src="'+escapeHtml(source)+(item.url?'':'&amp;thumb=1')+'">':'<span aria-hidden="true">'+(item.kind==='video'?'▷':'▤')+'</span>')+'</a><div><div class="media-caption"><span>'+escapeHtml((item.ext||item.kind).toUpperCase())+'</span><span>'+size+'</span></div><div class="media-context">'+escapeHtml(conversationLabel(item))+'<br>'+escapeHtml(item.fileName||item.f)+'<br>'+escapeHtml(formatDate(item.ts||item.mtime))+'<br>'+(item.mediaSaved?'Đã lưu trên máy':item.url?'Link gốc · Có thể hết hạn':'Cache Zalo · Chưa ghép tin nhắn')+'</div>'+downloadStatus(item)+'</div></article>';
   },true) : empty('Chưa tìm thấy media','Thử bỏ bộ lọc. Tệp chưa ghi nhận trước khi thu hồi có thể không còn.',false));
 }
+function renderFiles() {
+  $('load-more').textContent='Xem thêm tệp';
+  const q=(queries.files||'').toLocaleLowerCase('vi');
+  const items=q?fileItems.filter(f=>String(f.name||'').toLocaleLowerCase('vi').includes(q)):fileItems;
+  $('result-count').textContent='Hiển thị '+number(items.length)+' / '+number(fileTotal||fileItems.length)+' tệp';
+  $('more').hidden=true;
+  if(!items.length){$('list').innerHTML=empty('Chưa có tệp nào','Mở các hội thoại trong Zalo để nạp chỉ mục tệp, hoặc chưa có tệp nào được chia sẻ.',false);return;}
+  $('list').innerHTML=items.map(f=>{
+    const meta=[f.isGroup?'Nhóm':'Cá nhân', f.size?bytes(f.size):'', f.ts?formatDate(f.ts):''].filter(Boolean).join(' · ');
+    const dl=f.url?'<a class="file-dl" href="'+escapeHtml(f.url)+'" target="_blank" rel="noopener noreferrer">Mở</a>':'';
+    return '<div class="file-row"><span class="file-ico" aria-hidden="true">'+(f.isGroup?'👥':'🖿')+'</span><div class="file-main"><div class="file-name">'+escapeHtml(f.name)+'</div><div class="file-meta">'+escapeHtml(meta)+'</div></div>'+dl+'</div>';
+  }).join('');
+}
 let pageLimit=100;
 function setList(html){
   const list=$('list');if(list.innerHTML===html)return;
@@ -516,6 +540,11 @@ async function load(options = {}) {
     showConnection(stats);serverUnread=typeof stats.unread==='number'?stats.unread:null;updateUnread();
     if(options.automatic && stats.revision && stats.revision===loadedRevision && stats.seenRevision===loadedSeenRevision){$('error').hidden=true;return;}
     if(options.automatic && stats.revision && loadedRevision && stats.revision!==loadedRevision && window.scrollY>200){pendingRevision=stats.revision;$('new-items').hidden=false;return;}
+    if(selected==='files'){
+      const fp=await readJson('/api/files?limit=2000'+(queries.files?'&q='+encodeURIComponent(queries.files):''),signal);if(current!==sequence)return;
+      fileItems=fp.items||[];fileTotal=fp.total||fileItems.length;$('error').hidden=true;renderFiles();
+      loadedRevision=stats.revision;loadedSeenRevision=stats.seenRevision;$('updated').textContent='Cập nhật '+new Date().toLocaleTimeString('vi-VN');savePreferences();return;
+    }
     const wantMore=!!options.more;
     if(wantMore && loadedRevision && stats.revision && stats.revision!==loadedRevision){options.more=false;options.automatic=true;}
     if(wantMore)pageLimit+=(selected==='media'?200:100);else if(!options.automatic && !options.keepLimit)pageLimit=(selected==='media'?200:100);
@@ -548,10 +577,10 @@ async function load(options = {}) {
   }catch(error){if(current!==sequence)return;if(error.status===409 && !options.retried){loadedRevision=null;setTimeout(()=>load({keepLimit:true,retried:true}),0);return;}$('error-text').textContent=signal.aborted?'Phản hồi quá chậm. Hãy thử lại.':'Không tải được dữ liệu. Kiểm tra agent rồi thử lại.';$('error').hidden=false;$('connection').dataset.state='error';$('status-text').textContent='Không nhận được phản hồi từ agent';if(!$('list').querySelector('.card,.media-cell'))$('list').innerHTML=empty('Chưa mở được kho dữ liệu','Kiểm tra agent rồi chọn Thử lại. Dữ liệu trên đĩa vẫn được giữ.',false);}
   finally{clearTimeout(timeout);if(current===sequence){busy=false;$('refresh').disabled=false;$('load-more').disabled=false;$('list').setAttribute('aria-busy','false');}}
 }
-function search() {queries[tab] = $('query').value; $('clear').hidden = !queries[tab]; clearTimeout(debounce); savePreferences();if(tab==='recall')renderRecall();debounce=setTimeout(()=>load(),250);}
+function search() {queries[tab] = $('query').value; $('clear').hidden = !queries[tab]; clearTimeout(debounce); savePreferences();if(tab==='recall')renderRecall();else if(tab==='files')renderFiles();debounce=setTimeout(()=>load(),250);}
 $('query').addEventListener('input',search); $('query').addEventListener('keydown',event => {if(event.key === 'Enter') {clearTimeout(debounce); load();}}); $('clear').addEventListener('click',() => {$('query').value = ''; search(); $('query').focus();});
 for(const id of ['date-from','date-to','conversation-filter','content-filter','time-filter','sort-filter']) $(id).addEventListener('change',()=>{savePreferences();if(tab==='recall')renderRecall();load();});
-for(const id of ['layout-filter','group-filter']) $(id).addEventListener('change',()=>{savePreferences();tab==='recall'?renderRecall():tab==='archive'?renderArchive():renderMedia();});
+for(const id of ['layout-filter','group-filter']) $(id).addEventListener('change',()=>{savePreferences();tab==='recall'?renderRecall():tab==='archive'?renderArchive():tab==='files'?renderFiles():renderMedia();});
 $('reset-filters').addEventListener('click',()=>{for(const id of ['date-from','date-to','conversation-filter','content-filter']) $(id).value=''; $('sort-filter').value='desc'; $('time-filter').value='sent'; $('media-filter').value=''; $('recall-filter').value='all';$('unread-only').checked=false;savePreferences();if(tab==='recall')renderRecall();load();});
 async function loadConversations(){try{const payload=await readJson('/api/conversations',AbortSignal.timeout(5000)); const selected=$('conversation-filter').value || preferences.conversation || ''; preferences.conversation=''; $('conversation-filter').innerHTML='<option value="">Tất cả hội thoại</option>'+payload.items.map(item=>'<option value="'+escapeHtml(item.conversationId)+'">'+escapeHtml(conversationLabel(item))+'</option>').join(''); $('conversation-filter').value=selected;}catch{}}
 $('recall-filter').addEventListener('change',()=>{savePreferences();if(tab==='recall')renderRecall();load();});$('unread-only').addEventListener('change',()=>{savePreferences();if(tab==='recall')renderRecall();load();}); $('media-filter').addEventListener('change',() => load()); $('refresh').addEventListener('click',() => load()); $('retry').addEventListener('click',() => load()); $('load-more').addEventListener('click',() => load({more:true}));
@@ -641,7 +670,7 @@ async function loadActivity() {
       : '<p class="update-note">Chưa có phản ứng nào được ghi nhận.</p>';
     const actLabels = {join:'Tham gia nhóm',leave:'Rời nhóm',kick:'Mời ra khỏi nhóm',update:'Cập nhật nhóm',rename:'Đổi tên nhóm',pin:'Ghim tin nhắn',unpin:'Bỏ ghim'};
     $('activity-events').innerHTML = evData.items.length
-      ? evData.items.map(e => '<div class="activity-item"><strong>'+escapeHtml(actLabels[e.act] || e.act)+'</strong> · '+escapeHtml(conversationLabel(e))+'<div class="activity-meta">'+escapeHtml(e.actorName ? 'Bởi: '+e.actorName+' · ' : '')+escapeHtml(formatDate(e.ts || e.at))+'</div></div>').join('')
+      ? evData.items.map(e => '<div class="activity-item"><strong>'+escapeHtml(actLabels[e.act] || e.act)+'</strong> · '+escapeHtml(conversationLabel(e))+'<div class="activity-meta">'+(e.actorName ? (e.actorAvatar ? '<img class="ev-avatar" src="'+escapeHtml(e.actorAvatar)+'" alt="" referrerpolicy="no-referrer" onerror="this.remove()">' : '')+'Bởi: '+escapeHtml(e.actorName)+' · ' : '')+escapeHtml(formatDate(e.ts || e.at))+'</div></div>').join('')
       : '<p class="update-note">Chưa có sự kiện nhóm nào được ghi nhận.</p>';
     $('activity-flows').innerHTML = flData.flows.length
       ? flData.flows.slice(0, 30).map(f => '<div class="activity-item"><strong>'+escapeHtml(f.stage)+(f.cmdName?' · '+escapeHtml(f.cmdName)+' ('+escapeHtml(f.cmd)+')':f.actionType?' · '+escapeHtml(f.actionType):f.url?' · '+escapeHtml(f.method||'')+' '+escapeHtml(f.url):'')+'</strong><div class="activity-meta">'+escapeHtml(formatDate(f.at))+(f.size?' · '+number(f.size)+' B':'')+(f.status?' · HTTP '+escapeHtml(f.status):'')+'</div></div>').join('')
