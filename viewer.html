@@ -271,6 +271,7 @@ dialog h2{margin:0;font-size:19px;letter-spacing:-.3px}
     <button type="button" data-tab="archive"><span class="nav-icon" aria-hidden="true">▤</span>Kho tin nhắn</button>
     <button type="button" data-tab="media"><span class="nav-icon" aria-hidden="true">▧</span>Ảnh &amp; media</button>
     <button type="button" data-tab="files"><span class="nav-icon" aria-hidden="true">🖿</span>Tệp đã chia sẻ</button>
+    <button type="button" data-tab="history"><span class="nav-icon" aria-hidden="true">🕑</span>Lịch sử tin nhắn</button>
   </nav>
   <a class="help-link" href="https://github.com/thanhduykx/zalo-recall-capture#readme" target="_blank" rel="noopener noreferrer">Hướng dẫn ↗</a>
 </aside>
@@ -319,13 +320,14 @@ const $ = id => document.getElementById(id);
 const number = value => Number(value || 0).toLocaleString('vi-VN');
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const formatDate = timestamp => {const value = Number(timestamp); if (!value) return 'Không rõ thời gian'; const date = new Date(value < 1e11 ? value * 1000 : value); return Number.isNaN(date.valueOf()) ? 'Không rõ thời gian' : date.toLocaleString('vi-VN', {day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'Asia/Ho_Chi_Minh'});};
-const labels = {recall:['Tin thu hồi','Đối chiếu bản gốc theo ID; preview sidebar được hiển thị riêng.'],archive:['Kho tin nhắn','Tìm trong nội dung công cụ đã lưu qua các phiên.'],media:['Ảnh & media','Các tệp còn trong bộ nhớ đệm Zalo trên máy này.'],files:['Tệp đã chia sẻ','Chỉ mục tệp đọc từ bộ nhớ đệm Zalo trên máy này (read-only).']};
-let tab = 'recall', queries = {recall:'',archive:'',media:'',files:''}, controller, sequence = 0, busy = false, debounce, toastTimer;
+const labels = {recall:['Tin thu hồi','Đối chiếu bản gốc theo ID; preview sidebar được hiển thị riêng.'],archive:['Kho tin nhắn','Tìm trong nội dung công cụ đã lưu qua các phiên.'],media:['Ảnh & media','Các tệp còn trong bộ nhớ đệm Zalo trên máy này.'],files:['Tệp đã chia sẻ','Chỉ mục tệp đọc từ bộ nhớ đệm Zalo trên máy này (read-only).'],history:['Lịch sử tin nhắn','Tìm trong chỉ mục tin nhắn cục bộ của Zalo trên máy này (read-only, cần cấp dkey).']};
+let tab = 'recall', queries = {recall:'',archive:'',media:'',files:'',history:''}, controller, sequence = 0, busy = false, debounce, toastTimer;
 let archiveItems = [], archiveTotal = 0, recallTotal = 0, serverUnread = null, loadedRevision = null, loadedSeenRevision = null, pendingRevision = null;
 let savedScroll = null, restoringView=true;
 let preferences = {};try{preferences=JSON.parse(localStorage.getItem('zcap-view-v2')||'{}');}catch{}
 let recallRows = [], copyTexts = [], mediaItems = [], mediaTotal = 0;
 let fileItems = [], fileTotal = 0;
+let historyItems = [], historyTotal = 0, historyAvailable = false, historyReason = '';
 
 let seenRecalls = new Set();
 try {const saved = JSON.parse(localStorage.getItem('zcap-seen-recalls-v1') || '[]'); if(Array.isArray(saved)) seenRecalls = new Set(saved.filter(key => typeof key === 'string'));} catch {}
@@ -512,6 +514,31 @@ function renderFiles() {
     return '<div class="file-row"><span class="file-ico" aria-hidden="true">'+(f.isGroup?'👥':'🖿')+'</span><div class="file-main"><div class="file-name">'+escapeHtml(f.name)+'</div><div class="file-meta">'+escapeHtml(meta)+'</div></div>'+dl+'</div>';
   }).join('');
 }
+function renderHistory() {
+  $('more').hidden=true;
+  if(!historyAvailable){
+    const why={
+      'no-dkey':['Chưa bật lịch sử tin nhắn','Đặt biến môi trường ZCAP_ZALO_DKEY (khóa phiên dkey của chính bạn) rồi khởi động lại agent. Công cụ không tự trích khóa.'],
+      'no-binding':['Thiếu bộ giải mã cục bộ','Không tìm thấy binding SQLCipher trong bản sao runtime. Kiểm tra ZCAP_ZALO_EXE hoặc đặt ZCAP_SQLCIPHER.'],
+      'no-db':['Chưa có chỉ mục tìm kiếm','Không tìm thấy ftsm_<uid>.db. Mở Zalo để tạo chỉ mục rồi thử lại.'],
+      'no-account':['Chưa xác định tài khoản','Không tìm thấy thư mục dữ liệu Zalo của tài khoản trên máy này.'],
+      'open-failed':['Khóa chưa đúng','Mở được chỉ mục nhưng giải mã thất bại — kiểm tra lại giá trị dkey.'],
+      'query-failed':['Không đọc được chỉ mục','Chỉ mục mở được nhưng truy vấn thất bại.']
+    }[historyReason]||['Chưa đọc được lịch sử','Không mở được chỉ mục tìm kiếm cục bộ.'];
+    $('result-count').textContent='Lịch sử tin nhắn: chưa sẵn sàng';
+    $('list').innerHTML=empty(why[0],why[1],false);
+    return;
+  }
+  const items=historyItems;
+  $('result-count').textContent='Hiển thị '+number(items.length)+(historyTotal?(' / '+number(historyTotal)):'')+' tin';
+  if(!items.length){$('list').innerHTML=empty('Không có tin phù hợp','Thử từ khóa khác. Chỉ mục chứa nội dung tìm kiếm được, đã chuẩn hóa (không phải bản gốc đầy đủ).',false);return;}
+  $('list').innerHTML=items.map(m=>{
+    const who=m.fromName||(String(m.fromUid)==='0'?'Bạn':(m.fromUid||''));
+    const meta=[who, m.ts?formatDate(m.ts):''].filter(Boolean).join(' · ');
+    const ico=(m.msgType&&m.msgType!==1)?'🔗':'💬';
+    return '<div class="file-row"><span class="file-ico" aria-hidden="true">'+ico+'</span><div class="file-main"><div class="file-name">'+escapeHtml(m.content||'(trống)')+'</div><div class="file-meta">'+escapeHtml(meta)+'</div></div></div>';
+  }).join('');
+}
 let pageLimit=100;
 function setList(html){
   const list=$('list');if(list.innerHTML===html)return;
@@ -543,6 +570,11 @@ async function load(options = {}) {
     if(selected==='files'){
       const fp=await readJson('/api/files?limit=2000'+(queries.files?'&q='+encodeURIComponent(queries.files):''),signal);if(current!==sequence)return;
       fileItems=fp.items||[];fileTotal=fp.total||fileItems.length;$('error').hidden=true;renderFiles();
+      loadedRevision=stats.revision;loadedSeenRevision=stats.seenRevision;$('updated').textContent='Cập nhật '+new Date().toLocaleTimeString('vi-VN');savePreferences();return;
+    }
+    if(selected==='history'){
+      const hp=await readJson('/api/history?limit=500'+(queries.history?'&q='+encodeURIComponent(queries.history):''),signal);if(current!==sequence)return;
+      historyAvailable=!!hp.available;historyReason=hp.reason||'';historyItems=hp.items||[];historyTotal=hp.total||historyItems.length;$('error').hidden=true;renderHistory();
       loadedRevision=stats.revision;loadedSeenRevision=stats.seenRevision;$('updated').textContent='Cập nhật '+new Date().toLocaleTimeString('vi-VN');savePreferences();return;
     }
     const wantMore=!!options.more;
@@ -577,10 +609,10 @@ async function load(options = {}) {
   }catch(error){if(current!==sequence)return;if(error.status===409 && !options.retried){loadedRevision=null;setTimeout(()=>load({keepLimit:true,retried:true}),0);return;}$('error-text').textContent=signal.aborted?'Phản hồi quá chậm. Hãy thử lại.':'Không tải được dữ liệu. Kiểm tra agent rồi thử lại.';$('error').hidden=false;$('connection').dataset.state='error';$('status-text').textContent='Không nhận được phản hồi từ agent';if(!$('list').querySelector('.card,.media-cell'))$('list').innerHTML=empty('Chưa mở được kho dữ liệu','Kiểm tra agent rồi chọn Thử lại. Dữ liệu trên đĩa vẫn được giữ.',false);}
   finally{clearTimeout(timeout);if(current===sequence){busy=false;$('refresh').disabled=false;$('load-more').disabled=false;$('list').setAttribute('aria-busy','false');}}
 }
-function search() {queries[tab] = $('query').value; $('clear').hidden = !queries[tab]; clearTimeout(debounce); savePreferences();if(tab==='recall')renderRecall();else if(tab==='files')renderFiles();debounce=setTimeout(()=>load(),250);}
+function search() {queries[tab] = $('query').value; $('clear').hidden = !queries[tab]; clearTimeout(debounce); savePreferences();if(tab==='recall')renderRecall();else if(tab==='files')renderFiles();debounce=setTimeout(()=>load(),tab==='history'?350:250);}
 $('query').addEventListener('input',search); $('query').addEventListener('keydown',event => {if(event.key === 'Enter') {clearTimeout(debounce); load();}}); $('clear').addEventListener('click',() => {$('query').value = ''; search(); $('query').focus();});
 for(const id of ['date-from','date-to','conversation-filter','content-filter','time-filter','sort-filter']) $(id).addEventListener('change',()=>{savePreferences();if(tab==='recall')renderRecall();load();});
-for(const id of ['layout-filter','group-filter']) $(id).addEventListener('change',()=>{savePreferences();tab==='recall'?renderRecall():tab==='archive'?renderArchive():tab==='files'?renderFiles():renderMedia();});
+for(const id of ['layout-filter','group-filter']) $(id).addEventListener('change',()=>{savePreferences();tab==='recall'?renderRecall():tab==='archive'?renderArchive():tab==='files'?renderFiles():tab==='history'?renderHistory():renderMedia();});
 $('reset-filters').addEventListener('click',()=>{for(const id of ['date-from','date-to','conversation-filter','content-filter']) $(id).value=''; $('sort-filter').value='desc'; $('time-filter').value='sent'; $('media-filter').value=''; $('recall-filter').value='all';$('unread-only').checked=false;savePreferences();if(tab==='recall')renderRecall();load();});
 async function loadConversations(){try{const payload=await readJson('/api/conversations',AbortSignal.timeout(5000)); const selected=$('conversation-filter').value || preferences.conversation || ''; preferences.conversation=''; $('conversation-filter').innerHTML='<option value="">Tất cả hội thoại</option>'+payload.items.map(item=>'<option value="'+escapeHtml(item.conversationId)+'">'+escapeHtml(conversationLabel(item))+'</option>').join(''); $('conversation-filter').value=selected;}catch{}}
 $('recall-filter').addEventListener('change',()=>{savePreferences();if(tab==='recall')renderRecall();load();});$('unread-only').addEventListener('change',()=>{savePreferences();if(tab==='recall')renderRecall();load();}); $('media-filter').addEventListener('change',() => load()); $('refresh').addEventListener('click',() => load()); $('retry').addEventListener('click',() => load()); $('load-more').addEventListener('click',() => load({more:true}));

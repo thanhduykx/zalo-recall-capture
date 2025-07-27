@@ -21,6 +21,7 @@ import { CdpPipe } from './cdp-pipe.mjs';
 import { MitmTransport } from './mitm-transport.mjs';
 import { readZaloProfileCache } from './name-cache.mjs';
 import { readZaloSharedFiles } from './files-cache.mjs';
+import { readZaloMessageHistory } from './history-cache.mjs';
 import { resolveRecallOriginal, unseenRecallIds, mergeCapturedOriginal } from './recall-originals.mjs';
 import { mediaCandidates, mediaView, storedMediaExtension, trustedMediaUrl } from './message-media.mjs';
 import { timestampMs, sentTime, recallTimeline, newestFirst } from './message-time.mjs';
@@ -1109,6 +1110,23 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     if (q) items = items.filter(f => f.name.toLocaleLowerCase("vi").includes(q));
     res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ total: items.length, items }));
+  } else if (req.url.startsWith("/api/history")) {
+    // Read-only message history from Zalo's local full-text search database.
+    // Off unless the user supplies their own dkey via ZCAP_ZALO_DKEY; no secret
+    // is ever extracted, logged, or returned here.
+    const u = new URL(req.url, "http://x");
+    const limit = boundedInteger(u.searchParams.get("limit"), 200, 5000) || 200;
+    const query = (u.searchParams.get("q") || "").trim();
+    const conversation = (u.searchParams.get("conversation") || "").trim();
+    const sinceTs = boundedInteger(u.searchParams.get("since"), 0, Number.MAX_SAFE_INTEGER) || 0;
+    const result = await readZaloMessageHistory(log, { limit, query, msgKey: conversation, sinceTs });
+    const items = result.items.map(it => ({
+      ...it,
+      fromName: nameOf(it.fromUid) || undefined,
+      fromAvatar: avatarOf(it.fromUid),
+    }));
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ available: result.available, reason: result.reason, total: items.length, items }));
   } else if (req.url.startsWith("/api/reactions")) {
     const u = new URL(req.url, "http://x");
     const msgId = u.searchParams.get("msgId") || "";

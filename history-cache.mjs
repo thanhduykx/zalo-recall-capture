@@ -1,0 +1,243 @@
+// Read-only index of the client's own message history, from Zalo's local
+// full-text search database (ftsm_<uid>.db, FTS5 table "searchIndex"). Like
+// name-cache.mjs / files-cache.mjs this is a LOCAL FILE read only — no network,
+// no Zalo API call, no account risk. The database is copied to a temp file and
+// opened read-only; the live Zalo files are never touched.
+//
+// Unlike the plain databases (Storage.db), ftsm_<uid>.db is SQLCipher-encrypted,
+// so node:sqlite cannot read it. We reuse the SQLCipher-enabled sqlite3 binding
+// that already ships inside the patched Zalo runtime copy this agent launches
+// (located via ZCAP_ZALO_EXE), and open with the client's own key material.
+//
+// KEY MATERIAL — the agent never extracts any secret. The passphrase is
+// createKey(uid, dkey) with PRAGMA cipher_compatibility = 3 (SQLCipher 3):
+//   - uid  : the logged-in account id, read from the _production/<uid>/ dir name.
+//   - dkey : the session key hash, which the USER supplies via ZCAP_ZALO_DKEY.
+// Without ZCAP_ZALO_DKEY the feature stays off. dkey is used only to open the
+// local file; it is never logged, returned over HTTP, or persisted here.
+//
+// searchIndex columns: msgId, content (FTS-tokenised text — lower-cased, stripped
+// of punctuation, good for search not verbatim display), msgKey (conversation),
+// msgType, ts (epoch ms, stored as text), fromUid ("0" = self).
+
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+
+// --- key derivation (mirrors the app's createKey: char-wise minimum, length of
+// the second argument). Pure, no secrets retained. ---
+function createKey(a, b) {
+  if (!a || !b) return "";
+  a = String(a); b = String(b);
+  const out = [];
+  for (let i = 0; i < b.length; i++) {
+    out.push(i < a.length ? String.fromCharCode(Math.min(b.charCodeAt(i), a.charCodeAt(i))) : b[i]);
+  }
+  return out.join("");
+}
+
+function zaloDataDir() {
+  const appdata = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
+  return path.join(appdata, "ZaloData");
+}
+
+function productionDir() {
+  return path.join(zaloDataDir(), "Database", "_production");
+}
+
+// The logged-in account id, from the single numeric _production/<uid> directory.
+function currentUid() {
+  let entries;
+  try { entries = fs.readdirSync(productionDir(), { withFileTypes: true }); }
+  catch { return null; }
+  const uids = entries
+    .filter(e => e.isDirectory() && /^\d+$/.test(e.name))
+    .map(e => e.name);
+  return uids.length === 1 ? uids[0] : (uids[0] || null);
+}
+
+function ftsmPathFor(uid) {
+  const direct = path.join(zaloDataDir(), `ftsm_${uid}.db`);
+  if (fs.existsSync(direct)) return direct;
+  let names;
+  try { names = fs.readdirSync(zaloDataDir()); } catch { return null; }
+  const match = names.find(n => /^ftsm_.*\.db$/.test(n));
+  return match ? path.join(zaloDataDir(), match) : null;
+}
+
+// Locate the SQLCipher-enabled sqlite3 binding inside the patched runtime copy.
+function bindingEntry() {
+  const override = process.env.ZCAP_SQLCIPHER;
+  if (override) return override;
+  const exe = process.env.ZCAP_ZALO_EXE;
+  if (!exe) return null;
+  return path.join(path.dirname(exe), "resources", "app.asar.unpacked", "native", "nativelibs", "sqlite3", "index.js");
+}
+
+// Lazily loaded, cached across calls. States: undefined (untried), object, or null (unavailable).
+let sqliteModule;
+function loadSqlite(logger) {
+  if (sqliteModule !== undefined) return sqliteModule;
+  const entry = bindingEntry();
+  if (!entry || !fs.existsSync(entry)) {
+    logger("history-cache: SQLCipher binding not found (set ZCAP_SQLCIPHER or ZCAP_ZALO_EXE)");
+    sqliteModule = null;
+    return null;
+  }
+  try {
+    const mod = require(entry);
+    if (!mod || !mod.Database) throw new Error("binding missing Database");
+    sqliteModule = mod;
+  } catch (e) {
+    logger("history-cache: SQLCipher binding load failed: " + (e && e.message));
+    sqliteModule = null;
+  }
+  return sqliteModule;
+}
+
+function sanitizeFtsQuery(q) {
+  // FTS5 MATCH: keep word tokens, quote each as a prefix term. Drops operators
+  // so user input can never form a malformed/injected MATCH expression.
+  const tokens = String(q).toLocaleLowerCase("vi").match(/[\p{L}\p{N}]+/gu);
+  if (!tokens || !tokens.length) return "";
+  return tokens.slice(0, 12).map(t => `"${t}"*`).join(" ");
+}
+
+function normalizeRow(r) {
+  return {
+    msgId: r.msgId == null ? "" : String(r.msgId),
+    content: typeof r.content === "string" ? r.content.slice(0, 4000) : "",
+    msgKey: r.msgKey == null ? "" : String(r.msgKey),
+    msgType: Number(r.msgType) || 0,
+    ts: Number(r.ts) || 0,
+    fromUid: r.fromUid == null ? "" : String(r.fromUid),
+  };
+}
+
+/**
+ * Read message history from the local FTS database, read-only.
+ * Resolves to { available, reason, items }. Never rejects.
+ *   available=false means the feature is off (no dkey / no binding / no db);
+ *   `reason` is a short machine-ish tag for the UI, never a secret.
+ */
+export async function readZaloMessageHistory(logger = () => {}, opts = {}) {
+  const { limit = 200, query = "", msgKey = "", sinceTs = 0 } = opts;
+  const off = reason => ({ available: false, reason, items: [] });
+
+  const dkey = process.env.ZCAP_ZALO_DKEY;
+  if (!dkey) return off("no-dkey");
+
+  const uid = currentUid();
+  if (!uid) return off("no-account");
+
+  const src = ftsmPathFor(uid);
+  if (!src || !fs.existsSync(src)) return off("no-db");
+
+  const sqlite = loadSqlite(logger);
+  if (!sqlite) return off("no-binding");
+
+  const passphrase = createKey(uid, dkey);
+  if (!passphrase) return off("no-key");
+
+  const cap = Math.max(1, Math.min(Number(limit) || 200, 5000));
+  const ftsMatch = sanitizeFtsQuery(query);
+  const since = Number(sinceTs) || 0;
+
+  let tmpDir;
+  try { tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zcap-hist-")); }
+  catch (e) { logger("history-cache: tmp dir failed: " + (e && e.message)); return off("tmp-failed"); }
+  const tmp = path.join(tmpDir, "ftsm.db");
+
+  for (const suffix of ["", "-wal", "-shm"]) {
+    try { if (fs.existsSync(src + suffix)) fs.copyFileSync(src + suffix, tmp + suffix); } catch { /* sidecar may vanish */ }
+  }
+
+  const cleanup = db => {
+    try { if (db) db.close(() => {}); } catch { /* already closed */ }
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best effort */ }
+  };
+
+  return await new Promise(resolve => {
+    let settled = false;
+    const finish = value => { if (!settled) { settled = true; resolve(value); } };
+    let db;
+    try {
+      db = new sqlite.Database(tmp, sqlite.OPEN_READONLY, err => {
+        if (err) { logger("history-cache: open failed: " + err.message); cleanup(db); return finish(off("open-failed")); }
+        db.serialize(() => {
+          db.run(`PRAGMA key='${passphrase.replace(/'/g, "''")}'`);
+          db.run("PRAGMA cipher_compatibility = 3");
+
+          const where = [];
+          const params = [];
+          if (ftsMatch) { where.push("searchIndex MATCH ?"); params.push(ftsMatch); }
+          if (msgKey) { where.push("msgKey = ?"); params.push(String(msgKey)); }
+          if (since > 0) { where.push("CAST(ts AS INTEGER) >= ?"); params.push(since); }
+          const clause = where.length ? " WHERE " + where.join(" AND ") : "";
+          const sql = `SELECT msgId, content, msgKey, msgType, ts, fromUid FROM searchIndex${clause} ORDER BY CAST(ts AS INTEGER) DESC LIMIT ?`;
+          params.push(cap);
+
+          db.all(sql, params, (qerr, rows) => {
+            if (qerr) { logger("history-cache: query failed: " + qerr.message); cleanup(db); return finish(off("query-failed")); }
+            const items = (rows || []).map(normalizeRow);
+            cleanup(db);
+            finish({ available: true, reason: "ok", items });
+          });
+        });
+      });
+    } catch (e) {
+      logger("history-cache: unexpected: " + (e && e.message));
+      cleanup(db);
+      finish(off("error"));
+    }
+  });
+}
+
+// Total indexed message count (cheap availability probe for the UI). Resolves to
+// a number, or null when the feature is off.
+export async function countZaloMessageHistory(logger = () => {}) {
+  const dkey = process.env.ZCAP_ZALO_DKEY;
+  if (!dkey) return null;
+  const uid = currentUid();
+  if (!uid) return null;
+  const src = ftsmPathFor(uid);
+  if (!src || !fs.existsSync(src)) return null;
+  const sqlite = loadSqlite(logger);
+  if (!sqlite) return null;
+  const passphrase = createKey(uid, dkey);
+  if (!passphrase) return null;
+
+  let tmpDir;
+  try { tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zcap-histc-")); } catch { return null; }
+  const tmp = path.join(tmpDir, "ftsm.db");
+  for (const suffix of ["", "-wal", "-shm"]) {
+    try { if (fs.existsSync(src + suffix)) fs.copyFileSync(src + suffix, tmp + suffix); } catch { /* ignore */ }
+  }
+  const cleanup = db => {
+    try { if (db) db.close(() => {}); } catch { /* ignore */ }
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  };
+  return await new Promise(resolve => {
+    let db;
+    try {
+      db = new sqlite.Database(tmp, sqlite.OPEN_READONLY, err => {
+        if (err) { cleanup(db); return resolve(null); }
+        db.serialize(() => {
+          db.run(`PRAGMA key='${passphrase.replace(/'/g, "''")}'`);
+          db.run("PRAGMA cipher_compatibility = 3");
+          db.all("SELECT count(*) AS c FROM searchIndex", (qerr, rows) => {
+            const c = !qerr && rows && rows[0] ? Number(rows[0].c) || 0 : null;
+            cleanup(db);
+            resolve(c);
+          });
+        });
+      });
+    } catch { cleanup(db); resolve(null); }
+  });
+}
+
+// Exposed for tests.
+export const __test = { createKey, sanitizeFtsQuery, normalizeRow };
