@@ -18,6 +18,18 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $portFile = Join-Path $here "data\cdp-port.txt"
 $PortRange = @(9222..9250)
 
+# Optional: enable the local message-history (FTS) tab by loading YOUR OWN Zalo
+# session key (dkey) from a gitignored local file. The secret never enters this
+# tracked script. Absent file => history stays off. The key may rotate when you
+# sign in to Zalo again; refresh data\history-key.txt if the tab reports a bad key.
+if (-not $env:ZCAP_ZALO_DKEY) {
+  $historyKeyFile = Join-Path $here 'data\history-key.txt'
+  if (Test-Path -LiteralPath $historyKeyFile) {
+    $historyKey = (Get-Content -LiteralPath $historyKeyFile -Raw -ErrorAction SilentlyContinue)
+    if ($historyKey) { $env:ZCAP_ZALO_DKEY = $historyKey.Trim() }
+  }
+}
+
 function Test-PortBusy([int]$p) {
   $c = New-Object System.Net.Sockets.TcpClient
   try {
