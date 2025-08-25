@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { readZaloMessageHistory, countZaloMessageHistory, __test } from "../history-cache.mjs";
 
 const { createKey, sanitizeFtsQuery, normalizeRow } = __test;
@@ -42,7 +45,7 @@ test("normalizeRow coerces types and caps content length", () => {
   assert.deepEqual(bare, { msgId: "", content: "", msgKey: "", msgType: 0, ts: 0, fromUid: "" });
 });
 
-test("history stays off without a user-supplied dkey (no extraction attempted)", async () => {
+test("standalone reader waits when neither an active session nor a manual key is supplied", async () => {
   const prev = process.env.ZCAP_ZALO_DKEY;
   delete process.env.ZCAP_ZALO_DKEY;
   try {
@@ -54,5 +57,23 @@ test("history stays off without a user-supplied dkey (no extraction attempted)",
   } finally {
     if (prev === undefined) delete process.env.ZCAP_ZALO_DKEY;
     else process.env.ZCAP_ZALO_DKEY = prev;
+  }
+});
+
+test('active account never falls back to another account database on disk', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'zcap-history-account-'));
+  const previous = process.env.APPDATA;
+  try {
+    process.env.APPDATA = directory;
+    const root = path.join(directory, 'ZaloData');
+    await fs.mkdir(path.join(root, 'Database', '_production', '999'), { recursive: true });
+    await fs.writeFile(path.join(root, 'ftsm_999.db'), 'other-account-fixture');
+    const response = await readZaloMessageHistory(() => {}, { session: { uid: '123', dkey: 'synthetic-key' } });
+    assert.equal(response.reason, 'no-db');
+    assert.deepEqual(response.items, []);
+  } finally {
+    if (previous === undefined) delete process.env.APPDATA;
+    else process.env.APPDATA = previous;
+    await fs.rm(directory, { recursive: true, force: true });
   }
 });

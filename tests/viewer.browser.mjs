@@ -19,7 +19,8 @@ const events = [
 let fail = false;
 const sharedSeen = new Set();
 const fixtureKey=(event,item,index)=>JSON.stringify([event.type,event.at,event.conversationId||'',item.msgId||'',item.source||'',item.msgId?'':index]);
-let updateAvailable=false,updateStarted=false;
+let updateAvailable=false,updateStarted=false,packagedUpdate=false;
+let historyTest=false,historyReady=false,historyRequests=0;
 let connection = {transport:'pipe',state:'connected',capturedThisRun:12,hookInstalled:true,zaloVersion:'26.11.20'};
 const server = http.createServer(async (request,response) => {
   const url = new URL(request.url,'http://localhost');
@@ -34,9 +35,13 @@ const server = http.createServer(async (request,response) => {
     payload={unread:events.reduce((sum,event)=>sum+event.items.filter((item,index)=>!sharedSeen.has(fixtureKey(event,item,index))).length,0)};
   }
   else if(url.pathname==='/api/update/status')payload={token:'synthetic-ui-token',...(updateStarted?{phase:'error',message:'synthetic install stopped'}:{phase:'idle'})};
-  else if(url.pathname==='/api/update/check')payload={available:updateAvailable,current:'1234567',latest:'7654321',target:'7'.repeat(40),behind:2};
+  else if(url.pathname==='/api/update/check')payload=packagedUpdate?{distribution:'exe',current:'1.5.0'}:{available:updateAvailable,current:'1234567',latest:'7654321',target:'7'.repeat(40),behind:2};
   else if(url.pathname==='/api/update/apply'){updateStarted=true;payload={started:true};}
-  else if (url.pathname === '/api/stats') payload = {messages:128,recalls:3,connection};
+  else if (url.pathname === '/api/stats') payload = {messages:128,recalls:3,connection,...(historyTest?{revision:'fixture-history',seenRevision:0}:{})};
+  else if (url.pathname === '/api/history') {
+    historyRequests++;
+    payload=historyReady?{available:true,reason:'ok',total:1,items:[{msgId:'501',content:'Lịch sử tự tải '+attack,fromUid:'0',ts:timestamp}]}:{available:false,reason:'no-dkey',total:0,items:[]};
+  }
   else if (url.pathname === '/api/conversations') payload={items:[{conversationId:'group-4',convName:'Lớp SE · Dữ liệu thử',isGroup:true}]};
   else if (url.pathname === '/api/events') payload = {total:1,items:[{act:'rename',conversationId:'group-4',convName:'Lớp SE · Dữ liệu thử',isGroup:true,actorName:'Admin '+attack,ts:timestamp}]};
   else if (url.pathname === '/api/reactions') payload = {total:1,items:[{msgId:'11',convName:'Lớp SE · Dữ liệu thử',text:'Tin có phản ứng '+attack,reactions:[{icon:'/-heart',count:2,users:['Minh An']},{icon:':o',count:1,users:['Gia Linh']},{icon:':-((',count:1,users:['Bạn']}]}]};
@@ -76,6 +81,13 @@ try {
   assert.equal(updateStarted,true,'One click installs an available update');
   await page.locator('#close-update').click();
   pass('clear mark-all-read control and one-click in-app update');
+  packagedUpdate=true;updateStarted=false;
+  await page.locator('#check-update').click();
+  await page.locator('#download-release').waitFor({state:'visible'});
+  assert.equal(await page.locator('#download-release').getAttribute('href'),'https://github.com/thanhduykx/zalo-recall-capture/releases/latest');
+  assert.equal(updateStarted,false,'EXE must not run the Git updater');
+  await page.locator('#close-update').click();packagedUpdate=false;
+  pass('packaged update points to official EXE downloads without requiring Git');
   fail=true;
   const unavailablePage=await context.newPage();
   await unavailablePage.goto(origin);
@@ -150,7 +162,13 @@ try {
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   await page.locator('#auto').uncheck();
   pass('dark theme persists after reload');
-  if(process.env.ZCAP_UI_SCREENSHOTS) {await fs.mkdir(process.env.ZCAP_UI_SCREENSHOTS,{recursive:true}); await page.screenshot({path:path.join(process.env.ZCAP_UI_SCREENSHOTS,'zalo-recall-dark-demo.png'),fullPage:true});}
+  if(process.env.ZCAP_UI_SCREENSHOTS) {
+    await fs.mkdir(process.env.ZCAP_UI_SCREENSHOTS,{recursive:true});
+    await page.screenshot({path:path.join(process.env.ZCAP_UI_SCREENSHOTS,'zalo-recall-dark-demo.png'),fullPage:true});
+    await page.locator('#theme').click();
+    await page.screenshot({path:path.join(process.env.ZCAP_UI_SCREENSHOTS,'dashboard-public.png'),fullPage:true});
+    await page.locator('#theme').click();
+  }
   await page.locator('[data-tab=archive]').click();await page.waitForSelector('.card');
   assert.equal(await page.locator('.card a').count(),0);
   await page.locator('#query').fill('slow');await page.locator('#query').press('Enter');
@@ -189,6 +207,18 @@ try {
   assert.equal(await page.locator('#more').isVisible(),false);
   assert((await page.locator('.media-context').allTextContents()).some(text=>text.includes('Nhóm: Lớp SE') && text.includes('Đã lưu trên máy')));
   pass('media browsing, conversation attribution, saved copy status and load more');
+  historyTest=true;
+  await page.locator('[data-tab=history]').click();
+  await page.waitForFunction(()=>document.querySelector('#list').textContent.includes('Đang chờ phiên Zalo'));
+  assert.equal(await page.locator('#history-key-input').count(),0,'No manual key prompt');
+  historyReady=true;
+  await page.evaluate(()=>load({automatic:true}));
+  assert.equal(await page.locator('#list .file-row').count(),1,'History retries even when archive revision stays unchanged');
+  assert.equal(historyRequests,2);
+  assert.equal(await page.evaluate(()=>window.fixtureInjected),undefined);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'History fits mobile viewport');
+  pass('history opens automatically, waits without a key form, and retries with unchanged archive revision');
+  historyTest=false;
   await page.locator('[data-tab=recall]').click();await page.waitForSelector('.card');
   await page.waitForFunction(()=>document.querySelector('#list').getAttribute('aria-busy')==='false');
   await page.locator('#theme').click();

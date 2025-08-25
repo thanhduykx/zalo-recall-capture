@@ -245,8 +245,8 @@ dialog h2{margin:0;font-size:19px;letter-spacing:-.3px}
   .sidebar{position:static;height:auto;padding:12px 16px 0;border-right:0;border-bottom:1px solid var(--line);gap:12px;flex-direction:column}
   .brand{font-size:16px}.brand small{display:none}
   .sidebar-note,.help-link{display:none}
-  .nav{display:flex;gap:4px}
-  .nav button{flex:1;justify-content:center;font-size:12px;padding:10px 4px;border-radius:9px 9px 0 0;gap:5px;white-space:nowrap}
+  .nav{display:flex;gap:4px;max-width:100%;overflow-x:auto}
+  .nav button{flex:0 0 auto;justify-content:center;font-size:12px;padding:10px 8px;border-radius:9px 9px 0 0;gap:5px;white-space:nowrap}
   .nav button.active::before{display:none}
   .nav-icon{font-size:15px;width:auto}
   .workspace{padding:18px 16px 24px}
@@ -316,7 +316,7 @@ dialog h2{margin:0;font-size:19px;letter-spacing:-.3px}
 
 </main>
 </div>
-<dialog id="update-dialog" aria-labelledby="update-title"><h2 id="update-title">Cập nhật Zalo Recall</h2><p id="update-message" role="status">Đang kiểm tra bản mới…</p><p class="update-note">Dữ liệu tin nhắn được giữ lại. Nếu có bản mới, app tự tải, cài và mở lại kết nối Zalo.</p><div class="update-actions"><button type="button" id="close-update">Đóng</button></div></dialog>
+<dialog id="update-dialog" aria-labelledby="update-title"><h2 id="update-title">Cập nhật Zalo Recall</h2><p id="update-message" role="status">Đang kiểm tra bản mới…</p><p id="update-note" class="update-note">Dữ liệu tin nhắn được giữ lại. Nếu có bản mới, app tự tải, cài và mở lại kết nối Zalo.</p><div class="update-actions"><a id="download-release" href="https://github.com/thanhduykx/zalo-recall-capture/releases/latest" target="_blank" rel="noopener noreferrer" hidden>Tải bản EXE mới</a><button type="button" id="close-update">Đóng</button></div></dialog>
 <dialog id="image-dialog" aria-label="Xem ảnh"><div class="dialog-tools"><button type="button" id="image-prev" aria-label="Ảnh trước">← Trước</button><span id="image-position" role="status"></span><button type="button" id="image-next" aria-label="Ảnh tiếp theo">Tiếp →</button><button type="button" id="image-zoom">Phóng to</button><button type="button" id="image-close">Đóng</button></div><div id="image-stage"><img id="image-preview" alt="Ảnh đang xem"></div><p id="image-error" role="alert" hidden>Không tải được ảnh. Link gốc có thể đã hết hạn.</p></dialog>
 <dialog id="storage-dialog" aria-labelledby="storage-title"><div class="dialog-tools"><h2 id="storage-title">Dung lượng &amp; sao lưu</h2><button type="button" id="storage-close">Đóng</button></div><div id="storage-summary" class="storage-summary"></div><p id="storage-message" role="status"></p><label>Giới hạn cache ảnh tạo lại (MiB)<input class="select" id="cache-limit" type="number" min="16" max="16384" step="1" value="512"></label><div class="storage-actions"><button type="button" id="save-cache-limit">Lưu giới hạn</button><button type="button" id="clean-cache">Dọn theo giới hạn</button><button type="button" id="clear-cache">Xóa cache ảnh tạo lại</button></div><p>Chỉ dọn ảnh xem trước do công cụ tạo. Tin nhắn, file đã lưu và cache gốc của Zalo được giữ lại.</p><div class="storage-actions"><a href="/api/backup" download id="backup-download">Tải bản sao lưu</a><a href="/api/export?tab=recall&amp;format=csv" download id="export-recall-csv">Xuất thu hồi (CSV)</a><a href="/api/export?tab=recall&amp;format=json" download id="export-recall-json">Xuất thu hồi (JSON)</a><a href="/api/export?tab=archive&amp;format=csv" download id="export-archive-csv">Xuất kho tin (CSV)</a><button type="button" id="restore-select">Khôi phục từ bản sao lưu</button><input type="file" id="restore-file" accept=".gz,.zcap.gz" hidden></div><p>Bản sao lưu chứa tin nhắn và file đính kèm đã lưu, không chứa khóa hay cấu hình kết nối. Khôi phục nhập bổ sung và giữ bản gốc đang có. Giới hạn giải nén: 2 GiB.</p><div id="restore-confirm" hidden><p id="restore-name"></p><button type="button" class="primary" id="restore-apply">Nhập bản sao lưu đã chọn</button></div></dialog>
 <dialog id="activity-dialog" aria-labelledby="activity-title"><div class="dialog-tools"><h2 id="activity-title">Hoạt động &amp; Giao thức Zalo</h2><button type="button" id="activity-refresh">Làm mới</button><button type="button" id="activity-close">Đóng</button></div><p id="activity-summary" class="update-note">Đang tải…</p><div class="activity-section"><h3>Phản ứng gần đây (WS 610/611/612)</h3><div id="activity-reactions" class="activity-list"></div></div><div class="activity-section"><h3>Sự kiện nhóm &amp; điều khiển (WS 601/603)</h3><div id="activity-events" class="activity-list"></div></div><div class="activity-section"><h3>Luồng giao thức gần đây (WS / HTTP / Redux)</h3><div id="activity-flows" class="activity-list"></div></div></dialog>
@@ -327,7 +327,7 @@ const $ = id => document.getElementById(id);
 const number = value => Number(value || 0).toLocaleString('vi-VN');
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const formatDate = timestamp => {const value = Number(timestamp); if (!value) return 'Không rõ thời gian'; const date = new Date(value < 1e11 ? value * 1000 : value); return Number.isNaN(date.valueOf()) ? 'Không rõ thời gian' : date.toLocaleString('vi-VN', {day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'Asia/Ho_Chi_Minh'});};
-const labels = {recall:['Tin thu hồi','Đối chiếu bản gốc theo ID; preview sidebar được hiển thị riêng.'],archive:['Kho tin nhắn','Tìm trong nội dung công cụ đã lưu qua các phiên.'],media:['Ảnh & media','Các tệp còn trong bộ nhớ đệm Zalo trên máy này.'],files:['Tệp đã chia sẻ','Chỉ mục tệp đọc từ bộ nhớ đệm Zalo trên máy này (read-only).'],history:['Lịch sử tin nhắn','Tìm trong chỉ mục tin nhắn cục bộ của Zalo trên máy này (read-only, cần cấp dkey).']};
+const labels = {recall:['Tin thu hồi','Đối chiếu bản gốc theo ID; preview sidebar được hiển thị riêng.'],archive:['Kho tin nhắn','Tìm trong nội dung công cụ đã lưu qua các phiên.'],media:['Ảnh & media','Các tệp còn trong bộ nhớ đệm Zalo trên máy này.'],files:['Tệp đã chia sẻ','Chỉ mục tệp đọc từ bộ nhớ đệm Zalo trên máy này (read-only).'],history:['Lịch sử tin nhắn','Tìm trong chỉ mục tin nhắn cục bộ của Zalo trên máy này (tự kết nối với phiên Zalo đang đăng nhập).']};
 let tab = 'recall', queries = {recall:'',archive:'',media:'',files:'',history:''}, controller, sequence = 0, busy = false, debounce, toastTimer;
 let archiveItems = [], archiveTotal = 0, recallTotal = 0, serverUnread = null, loadedRevision = null, loadedSeenRevision = null, pendingRevision = null;
 let savedScroll = null, restoringView=true;
@@ -525,17 +525,15 @@ function renderHistory() {
   $('more').hidden=true;
   if(!historyAvailable){
     const why={
-      'no-dkey':['Chưa bật lịch sử tin nhắn','Đặt biến môi trường ZCAP_ZALO_DKEY (khóa phiên dkey của chính bạn) rồi khởi động lại agent. Công cụ không tự trích khóa.'],
+      'no-dkey':['Đang chờ phiên Zalo','Mở Zalo PC và đăng nhập. Lịch sử sẽ tự tải khi phiên kết nối sẵn sàng, không cần dán khóa.'],
       'no-binding':['Thiếu bộ giải mã cục bộ','Không tìm thấy binding SQLCipher trong bản sao runtime. Kiểm tra ZCAP_ZALO_EXE hoặc đặt ZCAP_SQLCIPHER.'],
       'no-db':['Chưa có chỉ mục tìm kiếm','Không tìm thấy ftsm_<uid>.db. Mở Zalo để tạo chỉ mục rồi thử lại.'],
       'no-account':['Chưa xác định tài khoản','Không tìm thấy thư mục dữ liệu Zalo của tài khoản trên máy này.'],
-      'open-failed':['Khóa chưa đúng','Mở được chỉ mục nhưng giải mã thất bại — thường do dkey sai hoặc đã đổi. Dán khóa mới bên dưới.'],
-      'query-failed':['Khóa chưa đúng','Mở được chỉ mục nhưng giải mã/truy vấn thất bại — thường do dkey sai hoặc đã đổi. Dán khóa mới bên dưới.']
+      'open-failed':['Chưa mở được lịch sử','Ứng dụng sẽ tự lấy lại phiên Zalo và thử lại. Hãy kiểm tra Zalo PC đã đăng nhập.'],
+      'query-failed':['Chưa đọc được lịch sử','Chỉ mục chưa đọc được bằng phiên Zalo hiện tại. Ứng dụng sẽ tự thử lại; nếu vừa đổi tài khoản, hãy chờ Zalo tải xong.']
     }[historyReason]||['Chưa đọc được lịch sử','Không mở được chỉ mục tìm kiếm cục bộ.'];
     $('result-count').textContent='Lịch sử tin nhắn: chưa sẵn sàng';
-    const needsKey=['no-dkey','open-failed','query-failed'].includes(historyReason);
-    const form=needsKey?'<div class="key-form"><label for="history-key-input">Dán khóa phiên (dkey) của bạn</label><input id="history-key-input" type="password" autocomplete="off" spellcheck="false" placeholder="dkey…"><div class="key-form-actions"><button type="button" id="history-key-save">Lưu &amp; bật</button><span id="history-key-status" role="status"></span></div><p class="key-form-note">Chỉ lưu cục bộ trong <code>data\\history-key.txt</code> (không commit, không gửi đi đâu). dkey là khóa phiên nên có thể đổi sau khi đăng nhập lại Zalo — khi đó dán khóa mới vào đây.</p></div>':'';
-    $('list').innerHTML=empty(why[0],why[1],false)+form;
+    $('list').innerHTML=empty(why[0],why[1],false);
     return;
   }
   const items=historyItems;
@@ -574,8 +572,8 @@ async function load(options = {}) {
   try{
     await migrateSeen();const stats=await readJson('/api/stats',signal);if(current!==sequence)return;
     showConnection(stats);serverUnread=typeof stats.unread==='number'?stats.unread:null;updateUnread();
-    if(options.automatic && stats.revision && stats.revision===loadedRevision && stats.seenRevision===loadedSeenRevision){$('error').hidden=true;return;}
-    if(options.automatic && stats.revision && loadedRevision && stats.revision!==loadedRevision && window.scrollY>200){pendingRevision=stats.revision;$('new-items').hidden=false;return;}
+    if(selected!=='history' && options.automatic && stats.revision && stats.revision===loadedRevision && stats.seenRevision===loadedSeenRevision){$('error').hidden=true;return;}
+    if(selected!=='history' && options.automatic && stats.revision && loadedRevision && stats.revision!==loadedRevision && window.scrollY>200){pendingRevision=stats.revision;$('new-items').hidden=false;return;}
     if(selected==='files'){
       const fp=await readJson('/api/files?limit=2000'+(queries.files?'&q='+encodeURIComponent(queries.files):''),signal);if(current!==sequence)return;
       fileItems=fp.items||[];fileTotal=fp.total||fileItems.length;$('error').hidden=true;renderFiles();
@@ -653,10 +651,16 @@ async function updateRequest(endpoint,input={}) {
 $('check-update').addEventListener('click',async()=>{
   const check=++updateCheck, cancelled=()=>check!==updateCheck||!$('update-dialog').open;
   $('update-dialog').showModal();$('update-message').textContent='Đang kiểm tra bản mới…';
+  $('download-release').hidden=true;
   try{const result=await updateRequest('/api/update/check');
     // Closing the dialog while checking cancels the installation.
     if(cancelled())return;
-    if(result.available)await installUpdate(result);
+    if(result.distribution==='exe'){
+      $('update-note').textContent='Sao lưu kho trong Dung lượng & sao lưu trước khi chuyển phiên bản. Mở EXE mới, rồi nhập bản sao lưu để giữ lịch sử đã ghi nhận.';
+      $('download-release').hidden=false;
+      $('update-message').textContent='Bản EXE '+result.current+' được cập nhật qua trang phát hành chính thức trên GitHub.';
+    }
+    else if(result.available)await installUpdate(result);
     else $('update-message').textContent='Bạn đang dùng bản mới nhất'+(result.current?' · '+result.current:'')+'.';
   }catch(error){if(!cancelled())$('update-message').textContent=error.message;}
 });

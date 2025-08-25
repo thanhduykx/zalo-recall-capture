@@ -83,6 +83,15 @@ test('real archive API retains recalled files after reload and filters group med
         const r95=qRec.recalls.flatMap(e=>e.items).find(i=>i.msgId==='95');
         assert.equal(r95.recovered,false,'undo payload object must never be treated as a recovered original');
       }
+      if(cycle===0){
+        await fs.writeFile(path.join(directory,'release.json'),JSON.stringify({version:'1.5.0'}));
+        const updateStatus=await(await fetch(origin+'/api/update/status')).json();
+        const headers={'content-type':'application/json','x-zcap-update-token':updateStatus.token,origin};
+        const update=await fetch(origin+'/api/update/check',{method:'POST',headers,body:'{}'});
+        assert.equal(update.status,200,'EXE update works without Git or Desktop configuration');
+        assert.deepEqual(await update.json(),{distribution:'exe',current:'1.5.0'});
+        assert.equal((await fetch(origin+'/api/update/apply',{method:'POST',headers,body:'{}'})).status,409);
+      }
       const exited=once(child,'exit');child.kill();await exited;child=null;
     }
   } finally {
