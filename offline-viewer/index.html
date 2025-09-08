@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="vi" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Recall · Trình xem ngoại tuyến</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+  <div class="shell">
+    <nav class="rail" aria-label="Công cụ">
+      <span class="brand" aria-label="Recall">R</span>
+      <button type="button" id="theme" aria-pressed="false">Tối</button>
+    </nav>
+    <header class="titlebar">Recall · Trình xem ngoại tuyến</header>
+    <aside class="sidebar" aria-label="Bộ lọc và hội thoại">
+      <div class="search">
+        <input id="search" type="search" aria-label="Tìm trong kho" maxlength="200" placeholder="Từ khóa, tên người gửi…">
+        <button type="button" id="clearSearch">Xóa tìm</button>
+      </div>
+      <div class="filters">
+        <label for="mode">Loại tin</label>
+        <select id="mode"><option value="all">Tất cả</option><option value="recalled">Đã thu hồi</option></select>
+        <select id="sort" aria-label="Thứ tự tin nhắn"><option value="newest">Mới nhất</option><option value="oldest">Cũ nhất</option></select>
+        <button type="button" id="resetFilters" aria-label="Đặt lại bộ lọc">Đặt lại</button>
+      </div>
+      <div id="conversations" class="conversations" aria-label="Hội thoại"></div>
+    </aside>
+    <main class="workspace">
+      <header class="workspace-header">
+        <div><h1 id="title">Tất cả hội thoại</h1><p id="count"></p></div>
+        <div class="actions">
+          <label for="file">Mở tệp JSON</label>
+          <input id="file" type="file" accept=".json,application/json">
+          <button type="button" id="example">Dữ liệu mẫu</button>
+        </div>
+      </header>
+      <div>
+        <div class="notice">
+          <p id="status" role="status">Đang xem dữ liệu mẫu được tạo sẵn.</p>
+          <button type="button" id="closeArchive" hidden>Đóng kho</button>
+        </div>
+        <details id="dateOptions">
+          <summary><span id="datesLabel">Lọc ngày</span></summary>
+          <div class="date-fields">
+            <label for="dateFrom">Từ ngày <input id="dateFrom" type="date" min="0001-01-01" max="9999-12-31" aria-describedby="dateError"></label>
+            <label for="dateTo">Đến ngày <input id="dateTo" type="date" min="0001-01-01" max="9999-12-31" aria-describedby="dateError"></label>
+          </div>
+          <p id="dateError" role="status"></p>
+        </details>
+      </div>
+      <ol id="messages" class="messages" aria-label="Tin nhắn"></ol>
+      <nav class="pager" aria-label="Phân trang">
+        <button type="button" id="previous">Trang trước</button>
+        <select id="pageChoice" aria-label="Chọn trang"></select>
+        <span id="page" role="status"></span>
+        <button type="button" id="next">Trang sau</button>
+      </nav>
+    </main>
+  </div>
+</body>
+</html>
