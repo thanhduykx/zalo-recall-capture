@@ -44,6 +44,7 @@ function validateMessage(row, index, ids) {
   }
   for (const key of TEXT_KEYS) {
     const value = row[key];
+    if (key === 'conversation' && value === null) continue;
     if (typeof value !== 'string' || !value.trim() || /[\uD800-\uDFFF]/u.test(value)) {
       throw new Error(prefix + key + ' phải là chuỗi Unicode không trống.');
     }
