@@ -196,6 +196,9 @@ details[open]>summary::before{content:"▾ "}
 .media-cell img{width:100%;height:100%;object-fit:cover;display:block}
 .media-caption{padding:9px 11px;display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:11px;flex-wrap:wrap;overflow-wrap:anywhere}
 .media-context{padding:0 11px 10px;font-size:11px;color:var(--faint);overflow-wrap:anywhere}
+.chat-location{display:block;width:fit-content;max-width:100%;margin:0 0 5px;padding:3px 8px;border-radius:8px;background:var(--soft);color:var(--fg);font-size:12px;font-weight:700;overflow-wrap:anywhere}
+.chat-location.unknown{color:var(--muted);border:1px solid var(--line-strong)}
+.chat-id{font-size:11px;color:var(--faint);overflow-wrap:anywhere}
 .grid.layout-list .media-cell,.grid.layout-compact .media-cell{display:grid;grid-template-columns:100px minmax(0,1fr)}
 .grid.layout-compact .media-cell{grid-template-columns:60px minmax(0,1fr)}
 .layout-compact .card{padding:11px 14px}
@@ -452,6 +455,12 @@ function conversationLabel(item,event) {
   const group = item.isGroup ?? event?.isGroup;
   return name ? (group === true ? 'Nhóm: ' : group === false ? 'Trò chuyện: ' : 'Hội thoại: ') + name : 'Chưa xác định hội thoại';
 }
+function chatLocation(item,event) {
+  const id=String(item.conversationId||event?.conversationId||item.msgKey||'').trim();
+  const name=String(item.convName||event?.convName||'').trim();
+  const label=name?conversationLabel({...item,conversationId:id,convName:name},event):id?'Chat ID: '+id:'Chưa rõ chat';
+  return '<span class="chat-location'+(id||name?'':' unknown')+'">'+escapeHtml(label)+'</span>'+(name&&id?'<span class="chat-id">ID: '+escapeHtml(id)+'</span>':'');
+}
 function renderLinks(item) {
   return '<div class="message-links">'+(item.links || []).map(link => {const safe=safeMediaUrl(link); return safe ? '<a href="'+escapeHtml(safe)+'" target="_blank" rel="noopener noreferrer">'+escapeHtml(link)+'</a>' : '';}).join('')+'</div>';
 }
@@ -505,7 +514,7 @@ function renderMedia() {
     const source=item.url ? safeMediaUrl(item.url) : '/cache?f='+encodeURIComponent(item.f);
     if(!source)return '<article class="media-cell"><p>Đường dẫn tệp không hợp lệ</p></article>';
     const size=item.size>=1048576?(item.size/1048576).toFixed(1)+' MB':Math.round(item.size/1024)+' KB';
-    return '<article class="media-cell" data-media-key="'+escapeHtml(source)+'"><a href="'+escapeHtml(source)+'" target="_blank" rel="noopener noreferrer" aria-label="Mở '+escapeHtml(item.f)+'">'+(['image','sticker'].includes(item.kind)?'<img loading="lazy" alt="'+escapeHtml(item.f)+'" src="'+escapeHtml(source)+(item.url?'':'&amp;thumb=1')+'">':'<span aria-hidden="true">'+(item.kind==='video'?'▷':'▤')+'</span>')+'</a><div><div class="media-caption"><span>'+escapeHtml((item.ext||item.kind).toUpperCase())+'</span><span>'+size+'</span></div><div class="media-context">'+escapeHtml(conversationLabel(item))+'<br>'+escapeHtml(item.fileName||item.f)+'<br>'+escapeHtml(formatDate(item.ts||item.mtime))+'<br>'+(item.mediaSaved?'Đã lưu trên máy':item.url?'Link gốc · Có thể hết hạn':'Cache Zalo · Chưa ghép tin nhắn')+'</div>'+downloadStatus(item)+'</div></article>';
+    return '<article class="media-cell" data-media-key="'+escapeHtml(source)+'"><a href="'+escapeHtml(source)+'" target="_blank" rel="noopener noreferrer" aria-label="Mở '+escapeHtml(item.f)+'">'+(['image','sticker'].includes(item.kind)?'<img loading="lazy" alt="'+escapeHtml(item.f)+'" src="'+escapeHtml(source)+(item.url?'':'&amp;thumb=1')+'">':'<span aria-hidden="true">'+(item.kind==='video'?'▷':'▤')+'</span>')+'</a><div><div class="media-caption"><span>'+escapeHtml((item.ext||item.kind).toUpperCase())+'</span><span>'+size+'</span></div><div class="media-context">'+chatLocation(item)+escapeHtml(item.fileName||item.f)+'<br>'+escapeHtml(formatDate(item.ts||item.mtime))+'<br>'+(item.mediaSaved?'Đã lưu trên máy':item.url?'Link gốc · Có thể hết hạn':'Cache Zalo · Chưa ghép tin nhắn')+'</div>'+downloadStatus(item)+'</div></article>';
   },true) : empty('Chưa tìm thấy media','Thử bỏ bộ lọc. Tệp chưa ghi nhận trước khi thu hồi có thể không còn.',false));
 }
 function renderFiles() {
@@ -518,7 +527,7 @@ function renderFiles() {
   $('list').innerHTML=items.map(f=>{
     const meta=[f.isGroup?'Nhóm':'Cá nhân', f.size?bytes(f.size):'', f.ts?formatDate(f.ts):''].filter(Boolean).join(' · ');
     const dl=f.url?'<a class="file-dl" href="'+escapeHtml(f.url)+'" target="_blank" rel="noopener noreferrer">Mở</a>':'';
-    return '<div class="file-row"><span class="file-ico" aria-hidden="true">'+(f.isGroup?'👥':'🖿')+'</span><div class="file-main"><div class="file-name">'+escapeHtml(f.name)+'</div><div class="file-meta">'+escapeHtml(meta)+'</div></div>'+dl+'</div>';
+    return '<div class="file-row"><span class="file-ico" aria-hidden="true">'+(f.isGroup?'👥':'🖿')+'</span><div class="file-main"><div class="file-name">'+escapeHtml(f.name)+'</div>'+chatLocation(f)+'<div class="file-meta">'+escapeHtml(meta)+'</div></div>'+dl+'</div>';
   }).join('');
 }
 function renderHistory() {
@@ -543,7 +552,7 @@ function renderHistory() {
     const who=m.fromName||(String(m.fromUid)==='0'?'Bạn':(m.fromUid||''));
     const meta=[who, m.ts?formatDate(m.ts):''].filter(Boolean).join(' · ');
     const ico=(m.msgType&&m.msgType!==1)?'🔗':'💬';
-    return '<div class="file-row"><span class="file-ico" aria-hidden="true">'+ico+'</span><div class="file-main"><div class="file-name">'+escapeHtml(m.content||'(trống)')+'</div><div class="file-meta">'+escapeHtml(meta)+'</div></div></div>';
+    return '<div class="file-row"><span class="file-ico" aria-hidden="true">'+ico+'</span><div class="file-main"><div class="file-name">'+escapeHtml(m.content||'(trống)')+'</div>'+chatLocation(m)+'<div class="file-meta">'+escapeHtml(meta)+' · '+(m.contentSource==='archive'?'Bản gốc đã lưu':'Chỉ mục Zalo (có thể không dấu)')+'</div></div></div>';
   }).join('');
 }
 let pageLimit=100;

@@ -6,6 +6,7 @@ import path from 'node:path';
 import net from 'node:net';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
+import {DatabaseSync} from 'node:sqlite';
 
 test('real archive API retains recalled files after reload and filters group media before pagination',async()=>{
   const directory=await fs.mkdtemp(path.join(os.tmpdir(),'zcap-archive-test-'));
@@ -15,7 +16,18 @@ test('real archive API retains recalled files after reload and filters group med
   const ts=Date.parse('2026-12-06T08:00:00+07:00');
   const records=[{msgId:'91',cliMsgId:'9100',fromUid:'1',conversationId:'4',msgType:'chat.file',content:{title:'Tài liệu.pdf'},ts,mediaLocal:'media/91.pdf'},
     {msgId:'92',fromUid:'2',conversationId:'5',content:'=HYPERLINK("http://evil","Click")',ts:ts+1000},
-    {msgId:'93',fromUid:'2',conversationId:'4',msgType:3,content:{href:'https://voice.zdn.vn/93.aac'},ts:ts-500,mediaLocal:'media/93.aac'}];
+    {msgId:'93',fromUid:'2',conversationId:'4',msgType:3,content:{href:'https://voice.zdn.vn/93.aac'},ts:ts-500,mediaLocal:'media/93.aac'},
+    {msgId:'96',fromUid:'1',conversationId:'4',msgType:'chat.file',content:{url:'https://file.zdn.vn/unique.pdf'},mediaLocal:'media/96.pdf',ts:ts-600},
+    {msgId:'97',fromUid:'1',conversationId:'4',msgType:'chat.file',content:{url:'https://file.zdn.vn/shared.pdf'},ts:ts-700},
+    {msgId:'98',fromUid:'2',conversationId:'5',msgType:'chat.file',content:{url:'https://file.zdn.vn/shared.pdf'},ts:ts-800}];
+  const storageDir=path.join(directory,'ZaloData','Database','_production');
+  await fs.mkdir(storageDir,{recursive:true});
+  const db=new DatabaseSync(path.join(storageDir,'Storage.db'));
+  db.exec("CREATE TABLE 'db-stchecksum' (checksum TEXT, url TEXT, size INTEGER, isGroup INTEGER, ts INTEGER, zname TEXT)");
+  const insertFile=db.prepare("INSERT INTO 'db-stchecksum' (checksum,url,size,isGroup,ts,zname) VALUES (?,?,?,?,?,?)");
+  insertFile.run('unique','https://file.zdn.vn/unique.pdf',1000,1,ts,'Unique.pdf');
+  insertFile.run('shared','https://file.zdn.vn/shared.pdf',2000,1,ts,'Shared.pdf');
+  db.close();
   await fs.writeFile(path.join(directory,'data','messages.jsonl'),records.map(record=>JSON.stringify(record)).join('\n'));
   await fs.writeFile(path.join(directory,'data','conversations.jsonl'),JSON.stringify({conversationId:'4',convName:'Nhóm lớp',isGroup:true})+'\n');
   await fs.writeFile(path.join(directory,'data','recalls.jsonl'),[
@@ -68,6 +80,9 @@ test('real archive API retains recalled files after reload and filters group med
       assert.equal(await (await fetch(origin+'/media/93.aac')).text(),'ADTS-fixture-voice');
       const media=await (await fetch(origin+`/api/media-cache?conversation=4&from=${ts}&to=${ts}&kind=file`)).json();
       assert.equal(media.total,1);assert.equal(media.items[0].url,'media/91.pdf');assert.equal(media.items[0].convName,'Nhóm lớp');
+      const sharedFiles=await (await fetch(origin+'/api/files')).json();
+      assert.equal(sharedFiles.items.find(file=>file.name==='Unique.pdf').convName,'Nhóm lớp');
+      assert.equal(sharedFiles.items.find(file=>file.name==='Shared.pdf').conversationId,undefined,'same URL in multiple chats must stay unattributed');
       // Verify quote context appears in recalledView() and searchArchive()
       if(cycle===0){
         await fs.appendFile(path.join(directory,'data','messages.jsonl'),'\n'+JSON.stringify({msgId:'94',fromUid:'1',conversationId:'6',content:'Reply with quote',ts:ts+2500,quote:{msgId:'91',dName:'Bạn',text:'Tài liệu.pdf'}}));
