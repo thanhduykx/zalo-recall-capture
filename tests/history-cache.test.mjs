@@ -77,3 +77,24 @@ test('active account never falls back to another account database on disk', asyn
     await fs.rm(directory, { recursive: true, force: true });
   }
 });
+
+test('history snapshots copy the database and optional WAL, preserve the source and clean up', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'zcap-history-source-'));
+  const source = path.join(directory, 'ftsm.db');
+  let snapshot;
+  try {
+    await fs.writeFile(source, 'database fixture');
+    await fs.writeFile(source + '-wal', 'WAL fixture');
+    snapshot = await __test.snapshotHistory(source);
+    assert.equal(await fs.readFile(snapshot.filename, 'utf8'), 'database fixture');
+    assert.equal(await fs.readFile(snapshot.filename + '-wal', 'utf8'), 'WAL fixture');
+    await assert.rejects(fs.stat(snapshot.filename + '-shm'), {code:'ENOENT'});
+    await snapshot.cleanup();
+    await assert.rejects(fs.stat(snapshot.filename), {code:'ENOENT'});
+    assert.equal(await fs.readFile(source, 'utf8'), 'database fixture');
+    await assert.rejects(__test.snapshotHistory(path.join(directory, 'missing.db')), {code:'ENOENT'});
+  } finally {
+    await snapshot?.cleanup();
+    await fs.rm(directory, {recursive:true,force:true});
+  }
+});

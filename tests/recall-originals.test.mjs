@@ -18,6 +18,16 @@ test('never treats placeholders or a different ID as recovered originals', () =>
   assert.equal(resolveRecallOriginal({ msgId: '1001', missing: true }, archive, usable).missing, true);
   assert.equal(resolveRecallOriginal({ msgId: '1003', missing: true }, archive, usable).missing, true);
 });
+test('resolves a late original through the known client ID even when the primary entry is a placeholder', () => {
+  const archive = new Map([['old', {msgId:'old',content:'recalled'}], ['new', {msgId:'new',cliMsgId:'client',content:'original'}]]);
+  const index = new Map([['client','new']]);
+  const snapshot = {msgId:'old',cliMsgId:'client',missing:true};
+  const resolved = resolveRecallOriginal(snapshot,archive,usable,index);
+  assert.equal(resolved.msgId,'new');
+  assert.equal(resolved.content,'original');
+  assert.equal(resolved.missing,false);
+  assert.equal(snapshot.missing,true);
+});
 test('preserves an existing usable snapshot, including a sidebar preview source', () => {
   const snapshot = { content: 'preview fixture', source: 'sidebar' };
   assert.equal(resolveRecallOriginal(snapshot, new Map(), usable), snapshot);

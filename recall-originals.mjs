@@ -1,8 +1,13 @@
 // Join by exact message ID; a placeholder or absent record is never an original.
-export function resolveRecallOriginal(snapshot, archive, usable) {
+export function resolveRecallOriginal(snapshot, archive, usable, cliIndex = new Map()) {
   if (!snapshot.missing && usable(snapshot)) return snapshot;
   const stored = snapshot.msgId == null ? undefined : archive.get(String(snapshot.msgId));
   if (stored && usable(stored)) return { ...stored, missing: false, source: 'archive-late' };
+  for (const candidate of [snapshot.cliMsgId, snapshot.msgId]) {
+    if (candidate == null) continue;
+    const mapped = archive.get(cliIndex.get(String(candidate)));
+    if (mapped && usable(mapped)) return { ...mapped, missing: false, source: 'archive-late' };
+  }
   return { ...snapshot, missing: true };
 }
 

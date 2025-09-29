@@ -70,17 +70,12 @@ export async function atomicJson(filename, value) {
       return;
     } catch (error) {
       if (!['EPERM', 'EBUSY', 'EACCES'].includes(error?.code) || attempt === 4) {
-        if (!['EPERM', 'EBUSY', 'EACCES'].includes(error?.code)) {
-          await fs.promises.rm(temporary, { force: true }).catch(() => {});
-          throw error;
-        }
-        break;
+        await fs.promises.rm(temporary, { force: true }).catch(() => {});
+        throw error;
       }
       await new Promise(resolve => setTimeout(resolve, 50));
     }
   }
-  await fs.promises.writeFile(filename, payload);
-  await fs.promises.rm(temporary, { force: true }).catch(() => {});
 }
 
 export async function listFiles(directory) {
