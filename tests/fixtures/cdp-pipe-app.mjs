@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 // Synthetic CDP peer. This is not a Zalo binary or evidence of version support.
 import fs from 'node:fs';
 if (process.argv.some(value => /--remote-debugging-port|--remote-allow-origins|--blocked-pipe/.test(value))) {

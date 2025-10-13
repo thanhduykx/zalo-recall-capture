@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 // Hội thoại hư cấu, theo thứ tự thời gian tăng dần. Không cần tài khoản hay kết nối mạng.
 export const sampleMessages = [
   {

@@ -1,3 +1,4 @@
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 # Return the latest installed version, without starting or modifying Zalo.
 function Find-ZaloExecutable {
     param([string]$InstallRoot = (Join-Path $env:LOCALAPPDATA 'Programs\Zalo'))

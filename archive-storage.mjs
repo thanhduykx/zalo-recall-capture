@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 import fs from 'node:fs';
 import path from 'node:path';
 import {createInterface} from 'node:readline';

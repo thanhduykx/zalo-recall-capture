@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 // Read-only live checks. Start Zalo and the agent with the appropriate launcher first.
 import assert from 'node:assert/strict';
 

@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 // Browser checks against a real isolated agent containing synthetic records only.
 import assert from 'node:assert/strict';
 import path from 'node:path';

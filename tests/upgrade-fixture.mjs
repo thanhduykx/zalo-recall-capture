@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';

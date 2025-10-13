@@ -1,3 +1,4 @@
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 # sanitize.ps1 - Wipe all personal chat logs, media, and cache from data/
 # Keeps the folder structure clean and anonymous.
 $ErrorActionPreference = "SilentlyContinue"

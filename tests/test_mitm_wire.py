@@ -1,3 +1,4 @@
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 """Synthetic-only tests. No OS trust changes or Zalo account connection."""
 import asyncio
 import base64

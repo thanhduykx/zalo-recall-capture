@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 import {CdpMessageObserver,projectSocketMessages} from '../cdp-messages.mjs';
 test('socket observer captures normalized messages with independent AES fixtures and wipes keys',()=>{

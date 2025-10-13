@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 const URL_FIELDS = ['oriUrl','hdUrl','normalUrl','url','stickerUrl','thumbUrl','thumb','href','fileUrl','downloadUrl'];
 export function mediaCandidates(record, {includePreviews = true} = {}) {
   const content = record.content && typeof record.content === 'object' ? record.content : {};

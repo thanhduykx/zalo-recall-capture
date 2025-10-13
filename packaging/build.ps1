@@ -1,4 +1,5 @@
-﻿param([string]$OutputDirectory = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist'), [string]$RuntimeArchive, [string]$NodeVersion)
+﻿# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
+param([string]$OutputDirectory = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist'), [string]$RuntimeArchive, [string]$NodeVersion)
 $ErrorActionPreference = 'Stop'
 $repository = Split-Path -Parent $PSScriptRoot
 $package = Get-Content -LiteralPath (Join-Path $repository 'package.json') -Raw | ConvertFrom-Json

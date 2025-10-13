@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 import {mediaCandidates, mediaKind, trustedMediaUrl, storedMediaExtension} from './message-media.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';

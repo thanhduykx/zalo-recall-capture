@@ -1,3 +1,4 @@
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 # Temporary, opt-in CA trust and process-only proxy for the signed Zalo PC app.
 param(
   [ValidateRange(1,65535)][int]$ProxyPort = 8848,

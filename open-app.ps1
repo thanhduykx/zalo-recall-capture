@@ -1,3 +1,4 @@
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 # Lightweight desktop window; the web dashboard and this window share one agent.
 param([ValidateRange(1,65535)][int]$ViewerPort = 9333, [switch]$CheckOnly)
 $ErrorActionPreference = 'Stop'

@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 import { parseArgs } from 'node:util';
 import { inspectRuntime, prepareRuntimeCopy, sha256 } from './runtime-copy.mjs';
 

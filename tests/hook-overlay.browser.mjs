@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 // Isolated DOM fixture: never opens a Zalo account or sends real messages.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';

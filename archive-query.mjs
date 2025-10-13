@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 import {timestampMs} from './message-time.mjs';
 
 // Group ids reach us in two shapes: bare from the socket wire ("968…") and

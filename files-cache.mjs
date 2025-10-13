@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 // Read-only index of files shared through Zalo, from the client's own local
 // transfer cache (Storage.db, table "db-stchecksum"). Like name-cache.mjs this
 // is a LOCAL FILE read only — no network, no Zalo API call, no account risk.

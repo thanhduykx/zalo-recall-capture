@@ -1,3 +1,4 @@
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 param([Parameter(Mandatory=$true)][string]$ZaloExe, [ValidateRange(1,65535)][int]$ViewerPort=9333, [switch]$RunAtLogon, [switch]$OpenAtLogon)
 $ErrorActionPreference='Stop'
 $here=Split-Path -Parent $MyInvocation.MyCommand.Path

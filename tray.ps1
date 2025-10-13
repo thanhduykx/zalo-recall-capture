@@ -1,4 +1,5 @@
-﻿# Windows notification-area controller. Closing it does not stop the capture agent.
+﻿# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
+# Windows notification-area controller. Closing it does not stop the capture agent.
 param([ValidateRange(1,65535)][int]$ViewerPort=9333, [switch]$CheckOnly)
 $ErrorActionPreference='Stop'
 $here=Split-Path -Parent $MyInvocation.MyCommand.Path

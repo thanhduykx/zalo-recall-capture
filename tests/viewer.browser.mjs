@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 // Synthetic UI fixtures only. Never connects to Zalo or reads the personal archive.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';

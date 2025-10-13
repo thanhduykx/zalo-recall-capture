@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 // Run with Node and a local Playwright installation (NODE_PATH works too).
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'

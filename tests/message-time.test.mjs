@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {timestampMs,sentTime,recallTimeline,newestFirst} from '../message-time.mjs';

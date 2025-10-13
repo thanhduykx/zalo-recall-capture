@@ -1,3 +1,4 @@
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 # Run capture in the background; optionally show an app window without browser tabs.
 param([switch]$NoWindow, [switch]$CheckOnly)
 $ErrorActionPreference = 'Stop'

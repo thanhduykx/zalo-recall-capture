@@ -1,3 +1,4 @@
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 # start.ps1 - relaunch YOUR Zalo with CDP enabled, then run the capture agent.
 # Scope: your own signed-in account on this machine. Violates Zalo ToS (account risk).
 #
