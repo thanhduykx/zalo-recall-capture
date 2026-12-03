@@ -168,7 +168,9 @@
         if (!p) {
           prev.set(id, { c: cStr, empty, t: m.msgType });
           if (!empty) send("msg", pack(m, convId));
-          // if it appears already-empty we can't recover it (recalled before capture)
+          // History can contain a recall before this run. Preserve the ID so the
+          // agent can join a disk-stored or subsequently observed original.
+          if (m.msgType === MSG_UNDO) send("recall", { type: "HISTORY_RECALL", msgIds: [id], conversationId: String(convId) });
         } else if (!p.empty && empty) {
           // content disappeared in place => recall / delete-for-everyone
           send("recall", { type: "DIFF_RECALL", msgIds: [id], conversationId: String(convId), newMsgType: m.msgType, prevMsgType: p.t });
@@ -294,7 +296,7 @@
       send("hook-status", "msg-store-not-found");
       return;
     }
-    const HOOK_VERSION = 5; // bump when hook.js changes so a re-inject re-scans/re-subscribes
+    const HOOK_VERSION = 6; // bump when hook.js changes so a re-inject re-scans/re-subscribes
     if (store.__zcapMsgHooked && store.__zcapVersion === HOOK_VERSION) return "already";
     store.__zcapMsgHooked = true;
     store.__zcapVersion = HOOK_VERSION;
