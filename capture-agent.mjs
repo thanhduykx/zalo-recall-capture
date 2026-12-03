@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { jxlToPng, isJxl } from "./jxl.mjs";
 import { CdpPipe } from './cdp-pipe.mjs';
+import { MitmTransport } from './mitm-transport.mjs';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 // Port resolution: env var wins, then the port published by start/autostart.ps1, then 9222.
@@ -34,8 +35,9 @@ function fs_readPortFile() {
 }
 const CDP_PORT = resolveCdpPort();
 const TRANSPORT = process.env.ZCAP_TRANSPORT || 'tcp';
-if (!['tcp', 'pipe'].includes(TRANSPORT)) throw new Error('Invalid ZCAP_TRANSPORT');
+if (!['tcp', 'pipe', 'mitm'].includes(TRANSPORT)) throw new Error('Invalid ZCAP_TRANSPORT');
 const connection = { transport: TRANSPORT, state: 'connecting', capturedThisRun: 0, hookInstalled: false };
+if (TRANSPORT === 'mitm' && process.env.ZCAP_MITM_ZALO_VERSION) connection.zaloVersion = process.env.ZCAP_MITM_ZALO_VERSION.slice(0, 64);
 const VIEWER_PORT = Number(process.env.ZCAP_VIEWER_PORT || 9333);
 const DATA_DIR = path.join(__dir, "data");
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -588,7 +590,9 @@ async function statHead(){
     if(!response.ok) throw new Error('agent unavailable');
     const stats=await response.json();
     const c=stats.connection;
-    status.textContent=c?.state==='connected'
+    status.textContent=c?.transport==='mitm'
+      ? (c.state==='connected' ? 'Proxy Zalo PC · HTTPS: '+(c.httpsResponses||0)+' · Gói đã giải mã: '+(c.decodedFrames||0)+' · Phiên này: '+c.capturedThisRun+' tin' : 'Proxy Zalo PC chưa kết nối')
+      : c?.state==='connected'
       ? (c.hookInstalled ? 'Đã kết nối Zalo PC · Phiên này: '+c.capturedThisRun+' tin' : 'Đã kết nối Zalo PC · Đang chờ kho tin nhắn')
       : 'Chưa kết nối Zalo PC · Chạy lại công cụ nếu Zalo đã đóng';
   }catch(e){ status.textContent='Không kết nối được agent.'; }
@@ -634,6 +638,15 @@ load(); setInterval(()=>{ if(document.getElementById('auto').checked && tab!=='m
 // ---------- boot ------------------------------------------------------------
 loadExisting();
 try { buildMediaIndex(); } catch (e) { log("media index error: " + e.message); }
+let mitmTransport = null;
+if (TRANSPORT === 'mitm') {
+  mitmTransport = new MitmTransport({
+    repository: __dir, port: Number(process.env.ZCAP_MITM_PORT || 8848), python: process.env.ZCAP_PYTHON || 'python',
+    onRecord: handleRecord, onStatus: status => Object.assign(connection, status),
+  });
+  await mitmTransport.start();
+  log('MITM proxy ready; CA trust and Zalo startup must be handled by start-mitm.ps1.');
+}
 server.listen(VIEWER_PORT, "127.0.0.1", () => log(`viewer: http://localhost:${VIEWER_PORT}`));
-log(`connecting to Zalo PC via ${TRANSPORT}${pipeBrowser ? '' : ` on 127.0.0.1:${CDP_PORT}`} …`);
-attachLoop();
+log(`connecting to Zalo PC via ${TRANSPORT}${TRANSPORT === 'tcp' ? ` on 127.0.0.1:${CDP_PORT}` : ''} …`);
+if (TRANSPORT !== 'mitm') attachLoop();

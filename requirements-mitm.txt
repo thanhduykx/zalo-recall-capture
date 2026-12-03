@@ -1,0 +1,2 @@
+mitmproxy==12.3.1
+pyasn1==0.6.5

@@ -1,0 +1,28 @@
+{
+  "syntheticTestOnly": true,
+  "description": "Independent Node crypto vectors; the key is synthetic and is not an account credential.",
+  "key": "BwcHBwcHBwcHBwcHBwcHBw==",
+  "expected": {
+    "data": {
+      "msgs": [
+        {
+          "msgId": "9007199254740995",
+          "uidFrom": "12",
+          "idTo": "0",
+          "msgType": "webchat",
+          "content": "MITM fixture only",
+          "ts": "1796320000000",
+          "dName": "Fixture"
+        }
+      ]
+    }
+  },
+  "mode2": {
+    "encrypt": 2,
+    "data": "CAgICAgICAgICAgICAgICAkJCQkJCQkJCQkJCQkJCQleiozWEaLHqK1zR8VKLIojVj89rwEu0zt52oAedDq4CrN/0jC/7XF1fGjV+6zLxv71cJORq03S5MZioj+M+u6FNjOX4hnlfjiXVYdPgRtAMjkKZhxZKRghk51TNDFetpxGLla3hovoag474vowFkOMb0KDIsT6Yb0I8KvC0NH1vOoE5hNR2HotvtTlUSYwJVjocbTPZz0AZm8NA5WisQixhw+ON7Ld"
+  },
+  "mode3": {
+    "encrypt": 3,
+    "data": "CAgICAgICAgICAgICAgICAkJCQkJCQkJCQkJCQkJCQk6I+C3ZcPlktZbDzqcUSopDUFgR66VO38TOq0HJcoG9rISupDP8sRXYNWf7kik3C/mHTf6RTEBYBDUPu3p+lv5cOL1aQ2MoU7Qs8GDozCprkA7NnFhEQt09Q7g/DdBsNbNnp7Z/HldHeJIYjWT1L3n8BBv7iHq58E0VrZ+FgGrxzk80ltSNVQ0gHM412kjcuC9UnqqRQeoU3P03JWn+IE2nax8NgTsbRbkKlixq+sBSSY6JA=="
+  }
+}

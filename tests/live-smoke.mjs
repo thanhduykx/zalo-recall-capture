@@ -1,4 +1,4 @@
-// Read-only live checks. Start Zalo and the agent with start.ps1 first.
+// Read-only live checks. Start Zalo and the agent with the appropriate launcher first.
 import assert from 'node:assert/strict';
 
 async function readJson(url) {
@@ -38,7 +38,13 @@ try {
   const viewerPort = Number(process.env.ZCAP_VIEWER_PORT || 9333);
   for (const port of [cdpPort, viewerPort]) assert(Number.isInteger(port) && port > 0 && port < 65536, 'Invalid port');
   const stats = await readJson(`http://127.0.0.1:${viewerPort}/api/stats`);
-  if (stats.connection?.transport === 'pipe') {
+  if (stats.connection?.transport === 'mitm') {
+    assert.equal(stats.connection.state, 'connected', 'MITM proxy is disconnected');
+    assert(stats.connection.httpsResponses > 0, 'No Zalo HTTPS responses seen');
+    assert(stats.connection.decodedFrames > 0, 'No decoded application frames; TLS interception alone is insufficient');
+    assert(stats.connection.capturedThisRun > 0, 'No real message records received in this MITM session');
+    console.log(JSON.stringify({ passed: true, ...stats.connection, messages: stats.messages, recalls: stats.recalls }));
+  } else if (stats.connection?.transport === 'pipe') {
     assert.equal(stats.connection.state, 'connected', 'Pipe is disconnected');
     assert(stats.connection.hookInstalled, 'Message store hook is not installed');
     assert(stats.connection.capturedThisRun > 0, 'No live records received on pipe; open a conversation first');
@@ -57,6 +63,17 @@ try {
   assert(hook?.hasStore && hook.hookVersion >= 5, 'Message capture hook is not installed');
   assert(stats.messages > 0, 'No messages captured; open a conversation first');
   console.log(JSON.stringify({ passed: true, zaloVersion, hookVersion: hook.hookVersion, messages: stats.messages, recalls: stats.recalls }));
+  }
+  const expectedText = process.env.ZCAP_EXPECT_RECALLED_TEXT;
+  if (expectedText) {
+    const base = `http://127.0.0.1:${viewerPort}`;
+    const archive = await readJson(`${base}/api/search?q=${encodeURIComponent(expectedText)}&limit=1000`);
+    const recalled = await readJson(`${base}/api/recalled`);
+    const originals = new Set(archive.results.filter(item => item.text === expectedText).map(item => String(item.msgId)));
+    assert(originals.size > 0, 'Expected test message was not captured');
+    const matched = recalled.recalls.flatMap(event => event.items).filter(item => item.recovered && item.text === expectedText && originals.has(String(item.msgId)));
+    assert(matched.length > 0, 'Expected original was not recovered by message ID after recall');
+    console.log(JSON.stringify({ recallCheckPassed: true, matchedOriginals: matched.length }));
   }
 } catch (error) {
   console.error(`LIVE CHECK FAILED: ${error.message}`);

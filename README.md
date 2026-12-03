@@ -2,6 +2,10 @@
 
 Ghi lại tin nhắn đã quan sát trong ứng dụng **Zalo PC** và giữ bản gốc khi phát hiện thu hồi. Công cụ có kho tìm kiếm, dashboard cục bộ và overlay trong cửa sổ Zalo. Không sửa file cài đặt Zalo.
 
+**Bản 1.3.0 có chế độ MITM + CA cho ứng dụng Zalo PC gốc.** Đã quan sát HTTPS/WebSocket, giải mã envelope ứng dụng và nhận tin mới trên Zalo Windows **26.11.20.3672**, không dùng CDP hay sửa EXE/ASAR. Xem phần [MITM](#mitm-và-ca-trên-zalo-pc-gốc). Chế độ MITM không có overlay trong cửa sổ Zalo.
+
+**Giới hạn kiểm chứng MITM hiện tại:** đã nhận 13 bản ghi tin trong phiên thật; đã thấy một sự kiện thu hồi nhưng thiếu bản gốc tương ứng trong kho. Chưa xác nhận đầy đủ chuỗi gửi → lưu bản gốc → thu hồi trên phiên MITM. Không coi kết quả CDP cũ hay fixture giải mã là bằng chứng bước này; không cam kết mọi phiên bản Zalo đều tương thích.
+
 ![Giao diện minh họa](assets/banner.jpg)
 
 ## Bản sửa 1.1.0
@@ -13,7 +17,7 @@ Ghi lại tin nhắn đã quan sát trong ứng dụng **Zalo PC** và giữ b�
 
 **Phạm vi đã kiểm chứng:** Zalo PC **26.10.20** trên Windows, kết nối TCP và pipe, chạy tay và chạy ngầm. Trong kiểm thử pipe thật, một tin thu hồi được đối chiếu theo `msgId` và khớp nội dung gốc đã lưu. Hai bản ghi khác là preview sidebar, không được tính thành hai tin độc lập.
 
-**Zalo 26.11.20: hiện chưa tương thích trên bản đã được người dùng báo lỗi.** Log từ máy đó xác nhận ứng dụng từ chối cả TCP (`remote-debugging-port`, `remote-allow-origins`) và pipe (`remote-debugging-pipe`). Pipe chỉ được kiểm thử thành công trên 26.10.20; không phải bản sửa đã được xác minh cho 26.11.20. Đổi cổng, cài lại npm hoặc thử lại cùng lệnh không xử lý được việc ứng dụng từ chối cờ.
+**CDP trên Zalo 26.11.20: bị chặn trên bản đã được người dùng báo lỗi.** Log từ máy đó xác nhận ứng dụng từ chối cả TCP (`remote-debugging-port`, `remote-allow-origins`) và pipe (`remote-debugging-pipe`). Pipe chỉ được kiểm thử thành công trên 26.10.20; không phải bản sửa đã được xác minh cho 26.11.20. Đổi cổng, cài lại npm hoặc thử lại cùng lệnh không xử lý được việc ứng dụng từ chối cờ.
 
 **Bản 1.2.0 bổ sung hướng thử nghiệm có chủ đích:** [tạo một bản sao chương trình chỉ mở pipe](#thử-nghiệm-bản-sao-zalo-pc-khi-cả-tcp-và-pipe-bị-chặn). Công cụ không tự áp dụng cách này khi chạy Auto và không sửa bản cài gốc.
 
@@ -38,7 +42,11 @@ Nếu tải ZIP: chọn **Code → Download ZIP**, giải nén toàn bộ, mở 
 
 Không cần chạy PowerShell bằng quyền Administrator.
 
-## 2. Khởi chạy trên máy gặp lỗi trong ảnh
+## 2. Chọn cách khởi chạy
+
+Nếu log có `refusing to start, disallowed switch: remote-debugging-pipe` như Zalo 26.11.20 trong ảnh, dùng [chế độ MITM + CA](#mitm-và-ca-trên-zalo-pc-gốc) bên dưới. Không chạy lại pipe cho trường hợp này.
+
+Nếu chỉ TCP bị chặn và bản Zalo vẫn cho phép pipe, có thể dùng cách sau (đã kiểm thử trên 26.10.20):
 
 Chạy tại thư mục có `start.ps1`:
 
@@ -65,6 +73,91 @@ Sau đó:
 5. Kiểm tra tab **Tin thu hồi** và overlay trong cửa sổ Zalo.
 
 Kho có tin cũ hoặc dashboard mở được **không tự chứng minh** agent đang nhận tin mới. Kiểm tra trạng thái và bộ đếm phiên hiện tại.
+
+
+## MITM và CA trên Zalo PC gốc
+
+### Cơ chế và phạm vi
+
+Zalo PC được mở với proxy riêng `--proxy-server=http://127.0.0.1:8848`. Công cụ tạo một CA riêng trong `data/mitm/ca`, dùng CA này để kết thúc TLS ở proxy rồi xác thực TLS của máy chủ thật ở chiều upstream. Không dùng `ssl_insecure`, không tắt kiểm tra chứng chỉ chung và không đổi proxy hệ thống.
+
+HTTPS sau giải mã TLS chưa chắc chứa tin nhắn đọc được. Adapter có thêm bộ đọc WebSocket: quan sát khóa phiên ở handshake của chính kết nối, mở envelope AES-GCM/gzip khi định dạng được hỗ trợ, rồi chỉ xuất các trường tin nhắn/thu hồi cần thiết. Khóa phiên chỉ nằm trong bộ nhớ và được xóa khỏi kho của adapter khi kết nối kết thúc; không có cam kết xóa mọi bản sao bộ nhớ do Python/thư viện tạo ra. Không lưu raw flow, cookie, header xác thực hoặc URL yêu cầu mạng có query vào kho tin nhắn. URL được người dùng gửi trong nội dung chat vẫn là một phần của nội dung tin đã lưu.
+
+Chỉ các miền Zalo được xử lý. Proxy chỉ lắng nghe `127.0.0.1`. Không tiêm JavaScript vào trang đăng nhập, không gửi tin hay phát lại yêu cầu thay cho người dùng. Nội dung được mã hóa đầu cuối ở lớp Signal/Sync2 không tự trở thành plaintext chỉ bằng cách cài CA; định dạng không hỗ trợ được đếm trong chẩn đoán thay vì được báo là khôi phục thành công.
+
+### Cài thành phần Python riêng
+
+Cần Node.js 22+, Python 3.12+ và bộ Zalo PC gốc có chữ ký hợp lệ. Đã dùng Python 3.13.7 và mitmproxy 12.3.1 để kiểm thử.
+
+```powershell
+npm install
+python -m venv .venv-mitm
+.\.venv-mitm\Scripts\python.exe -m pip install -r requirements-mitm.txt
+```
+
+Không cài thư viện này vào môi trường Python của dự án khác. `requirements-mitm.txt` khóa mitmproxy và bản vá pyasn1; CA/private key của từng máy được tạo riêng, không nằm trong repository.
+
+### Chạy với CA tạm thời
+
+Đọc thumbprint CA được script hiển thị. Chỉ dùng `-TrustCA` khi bạn chủ động đồng ý tin cậy CA riêng của công cụ trong tài khoản Windows đang dùng:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\start-mitm.ps1 -TrustCA -PythonExe .\.venv-mitm\Scripts\python.exe
+```
+
+Script chỉ thêm CA vào `CurrentUser/Root`, không dùng `LocalMachine`, không yêu cầu sửa EXE và không mở cổng CDP. Giữ cửa sổ PowerShell này trong lúc dùng. Dashboard mặc định ở [localhost:9333](http://localhost:9333). Có thể đổi cổng bằng `-ProxyPort 8848 -ViewerPort 9335` hoặc chọn EXE gốc bằng `-ZaloExe`.
+
+Nếu CA chưa được tin cậy mà không có `-TrustCA`, script dừng và không tự thêm CA. Nếu Windows yêu cầu xác nhận chứng chỉ, người dùng tự đọc và quyết định trong hộp thoại đó.
+
+### Kiểm chứng bắt tin và thu hồi
+
+1. Đợi Zalo PC đăng nhập và mở một cuộc trò chuyện.
+2. Kiểm tra bộ đếm HTTPS và gói ứng dụng đã giải mã. Chỉ thấy HTTPS tăng không chứng minh đã đọc được tin.
+3. Gửi/nhận tin thử từ tài khoản khác; bộ đếm **Phiên này** phải tăng. Tin cũ trong kho không được tính làm bằng chứng.
+4. Chờ khoảng 3 giây rồi thu hồi tin thử và đối chiếu nội dung trong dashboard.
+
+```powershell
+node .\tests\live-smoke.mjs
+```
+
+Kiểm tra live MITM yêu cầu cả HTTPS, gói đã giải mã và bản ghi tin mới trong phiên hiện tại. Nếu CA bị từ chối, proxy bị bỏ qua, thiếu handshake key hoặc gặp mã hóa/định dạng khác thì cần xem các bộ đếm tương ứng; không coi proxy mở được là đã khôi phục tin.
+
+Để đối chiếu thu hồi theo đúng ID, dùng một nội dung thử riêng cho mỗi lần kiểm tra, rồi đặt biến sau bằng chính nội dung đã gửi và thu hồi:
+
+```powershell
+$env:ZCAP_EXPECT_RECALLED_TEXT = 'MITM TEST 0412'
+node .\tests\live-smoke.mjs
+Remove-Item Env:ZCAP_EXPECT_RECALLED_TEXT
+```
+
+Chỉ kết quả `recallCheckPassed: true` xác nhận bản gốc khớp cả nội dung lẫn ID với sự kiện thu hồi. Dùng lại nội dung của lần thử cũ có thể khớp dữ liệu lịch sử.
+
+### Kết thúc và gỡ CA
+
+Nhấn **Ctrl+C trong cửa sổ `start-mitm.ps1`**. Khối `finally` dừng agent/proxy của thư mục này, gỡ đúng CA mà lần chạy vừa thêm và mở lại Zalo không có cờ proxy. CA đã được tin cậy từ trước không bị tự xóa. Không chia sẻ thư mục `data/mitm/ca` vì có private key.
+
+Nếu đóng cưỡng bức cửa sổ hoặc mất điện, `finally` có thể không chạy. Sau khi dừng Zalo/agent và mở lại Zalo bình thường bằng `stop.ps1`, có thể gỡ chính CA của thư mục này bằng thumbprint đọc từ file công khai:
+
+```powershell
+$caFile = Join-Path $PWD 'data\mitm\ca\mitmproxy-ca-cert.cer'
+$ownCA = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($caFile)
+Remove-Item -LiteralPath "Cert:\CurrentUser\Root\$($ownCA.Thumbprint)"
+```
+
+Không xóa chứng chỉ theo tên `mitmproxy`, vì máy có thể có CA khác cùng tên. Khi đổi sang bản công cụ ở thư mục mới, dừng/gỡ CA của bản cũ trước.
+
+### Kiểm tra thành phần và giới hạn phụ thuộc
+
+```powershell
+npm test
+.\.venv-mitm\Scripts\python.exe -m unittest discover -s tests -p test_mitm_wire.py
+```
+
+Bộ test dùng khóa/tin tự sinh, kiểm tra AES-GCM bằng vector tạo độc lập từ Node crypto, giới hạn giải nén, chống nhầm miền, giữ ID lớn và loại bỏ thông tin xác thực khỏi bản ghi. Test này không thay thế kiểm thử một phiên Zalo thật.
+
+Kiểm tra OSV ngày 04/12/2026 trên môi trường dùng để thử tìm thấy advisory ở Tornado 6.5.10 và pyasn1 0.6.3. Requirements mới khóa pyasn1 0.6.5. Upstream mitmproxy 12.3.1 hiện giới hạn Tornado tối đa 6.5.10; công cụ chỉ chạy **mitmdump**, không chạy server/GUI **mitmweb** hay console Tornado. Không diễn giải việc giới hạn chế độ này là toàn bộ cây phụ thuộc không có lỗ hổng; cần đánh giá lại khi nâng phiên bản.
+
+Tham khảo: [CA của mitmproxy](https://docs.mitmproxy.org/stable/concepts/certificates/), [addon API](https://docs.mitmproxy.org/stable/addons-examples/), [định dạng listener tham khảo](https://github.com/RFS-ADRENO/zca-js/blob/main/src/apis/listen.ts).
 
 ## 3. Chế độ tự chọn và TCP cũ
 
@@ -252,6 +345,9 @@ Kiểm tra live chỉ in trạng thái, phiên bản và số lượng. Với pi
 
 - `start.ps1`: khởi chạy tương tác và tự chọn transport.
 - `autostart.ps1`: khởi chạy agent ẩn.
+- `start-mitm.ps1`: mở Zalo PC gốc qua proxy riêng, quản lý CA tạm thời.
+- `mitm-transport.mjs`, `mitm_addon.py`, `mitm_wire.py`: proxy, IPC và bộ đọc envelope/tin nhắn.
+- `mitm_ca.py`, `requirements-mitm.txt`: tạo CA riêng và khai báo phụ thuộc Python.
 - `cdp-startup.ps1`: kiểm tra khởi động và quản lý agent của thư mục dự án.
 - `cdp-pipe.mjs`: CDP qua pipe, định tuyến lệnh và sự kiện theo session.
 - `prepare-runtime-copy.mjs`, `runtime-copy.mjs`: kiểm tra và tạo bản sao PC thử nghiệm, chỉ khi chọn `--create`.
