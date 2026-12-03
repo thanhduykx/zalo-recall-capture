@@ -1,185 +1,207 @@
-# 🚀 Zalo Recall Capture (CDP)
+# Zalo Recall Capture — Zalo PC
 
-<div align="center">
+Ghi lại tin nhắn đã quan sát trong ứng dụng **Zalo PC** và giữ bản gốc khi phát hiện thu hồi. Công cụ có kho tìm kiếm, dashboard cục bộ và overlay trong cửa sổ Zalo. Không sửa file cài đặt Zalo.
 
-![Zalo Recall Capture Showcase Banner](assets/banner.jpg)
+![Giao diện minh họa](assets/banner.jpg)
 
-**Top 1 Công Cụ Khôi Phục & Bắt Tin Nhắn Thu Hồi Zalo PC Trực Tiếp Từ Bộ Nhớ RAM**  
-*Hoạt động thời gian thực qua Chrome DevTools Protocol · 100% Cục bộ & Bảo mật · Không can thiệp file nhị phân*
+## Bản sửa 1.1.0
 
-[![Platform: Windows](https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://microsoft.com/windows)
-[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18.0.0-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org)
-[![CDP Protocol](https://img.shields.io/badge/DevTools-CDP_Protocol-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://chromedevtools.github.io/devtools-protocol/)
-[![Data Privacy](https://img.shields.io/badge/Privacy-100%25_Local_Only-success?style=for-the-badge)](sanitize.ps1)
-[![JPEG-XL Support](https://img.shields.io/badge/Codec-JPEG--XL_Decoded-FF6F00?style=for-the-badge)](jxl.mjs)
-[![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
+- Thêm kết nối **CDP pipe** cho trường hợp Zalo từ chối `remote-debugging-port` và `remote-allow-origins`.
+- Tiếp tục dùng ứng dụng Zalo PC và phiên đăng nhập PC hiện có. Không chuyển sang Zalo Web.
+- Tự chọn kết nối phù hợp, báo trạng thái kết nối và đếm số bản ghi nhận trong phiên hiện tại.
+- Giới hạn thời gian dò cổng, nhận diện cờ bị chặn và dừng đúng khi kết nối thất bại.
 
-[Tính năng đột phá](#-tính-năng-đột-phá) • [Tại sao các tool khác thất bại?](#-vì-sao-các-giải-pháp-khác-thất-bại) • [Kiến trúc hoạt động](#-kiến-trúc--nguyên-lý-hoạt-động) • [Hướng dẫn sử dụng](#-hướng-dẫn-sử-dụng) • [Bảo mật dữ liệu](#-bảo-mật--quyền-riêng-tư)
+**Phạm vi đã kiểm chứng:** Zalo PC **26.10.20** trên Windows, kết nối TCP và pipe, chạy tay và chạy ngầm. Trong kiểm thử pipe thật, một tin thu hồi được đối chiếu theo `msgId` và khớp nội dung gốc đã lưu. Hai bản ghi khác là preview sidebar, không được tính thành hai tin độc lập.
 
-</div>
+**Zalo 26.11.20 ở máy báo lỗi chưa được kiểm thử trực tiếp.** Auto chọn pipe cho bản này để tránh hai cờ bị từ chối. Nếu Zalo cũng chặn pipe, tool sẽ báo lỗi; không có cam kết hỗ trợ mọi phiên bản hiện tại hoặc tương lai khi chưa kiểm chứng.
 
----
+## 1. Cài đặt lần đầu
 
-## 🌟 Giới thiệu
+Yêu cầu:
 
-Khi bạn nhận được một tin nhắn quan trọng trên Zalo nhưng người gửi vội vàng bấm **"Thu hồi"**, bạn chỉ còn thấy dòng chữ trống rỗng: `[Tin nhắn đã được thu hồi]`.
+- Windows 10/11 và Zalo PC đã cài đặt theo đường dẫn mặc định.
+- Node.js **22 trở lên**: [tải từ nodejs.org](https://nodejs.org/).
+- Git nếu tải bằng `git clone`; tải ZIP trên GitHub thì không cần Git.
 
-**Zalo Recall Capture** là giải pháp công nghệ tiên tiến giải quyết triệt để bài toán này. Bằng việc kết nối trực tiếp vào tầng trình diễn (Renderer Engine) của Zalo PC thông qua chuẩn **Chrome DevTools Protocol (CDP)**, công cụ ghi nhận và lưu trữ nguyên vẹn dữ liệu tin nhắn từ **Redux Store ngay trong RAM** trước khi Zalo kịp mã hóa hoặc xóa bỏ!
+Mở PowerShell tại thư mục muốn lưu công cụ:
 
----
-
-## 🔥 Vì sao các giải pháp khác thất bại?
-
-| Tiêu chí | Đọc file SQLite / Disk | Can thiệp file `app.asar` | Zalo Recall Capture (CDP) |
-|---|---|---|---|
-| **Mã hóa Database** | ❌ Thất bại: SQLite Zalo mã hóa AES với khóa sinh động trong RAM. | ⚠️ Phức tạp, dễ bị Zalo phát hiện. |  **Thành công**: Đọc trực tiếp dữ liệu đã giải mã trong RAM. |
-| **Khi tin nhắn bị thu hồi** | ❌ Mất vĩnh viễn: Zalo cập nhật `msgType → MSG_UNDO` và xóa trắng text. | ⚠️ Thường xuyên văng ứng dụng khi Zalo cập nhật. |  **Bắt trọn 100%**: Snapshot diffing phát hiện ngay lập tức và giữ bản gốc. |
-| **Tính toàn vẹn ứng dụng** | ⚠️ Nguy cơ hỏng CSDL Zalo. | ❌ Phá vỡ mã băm SHA-1 / Chữ ký số của file cài đặt. |  **An toàn tuyệt đối**: Không chỉnh sửa bất kỳ byte nào của Zalo PC. |
-| **Phục hồi hình ảnh** | ❌ Ảnh thu hồi bị xóa cache trên ổ cứng. | ⚠️ Thiếu bộ giải mã định dạng mới. |  **Khôi phục nguyên bản**: Tự động giải mã cả ảnh nén thế hệ mới **JPEG-XL (`.jxl`)**. |
-| **Hiển thị trực quan** | ❌ Chỉ xuất log khó đọc. | ⚠️ Giao diện chắp vá. |  **Song song**: In-App Overlay ngay trong Zalo + Web Dashboard độc lập (`:9333`). |
-
----
-
-## ✨ Tính năng đột phá
-
-- ⚡ **Hook Redux Store thời gian thực**: Lắng nghe trực tiếp các thay đổi tin nhắn từ `state.conversations.alls[convId].messages[]` của renderer process.
-- 🔄 **Thuật toán Diffing chính xác tuyệt đối**: Theo dõi từng `msgId`. Khi phát hiện trạng thái chuyển sang rỗng hoặc thu hồi, lập tức kích hoạt sự kiện đối chiếu snapshot.
-- 🖼️ **Phục hồi Media & JPEG-XL (.jxl)**: Tích hợp sẵn `@jsquash/jxl` để giải mã các tệp thumbnail/ảnh chất lượng cao của Zalo sang PNG hiển thị tức thì.
-- 🎯 **In-App Overlay tiện lợi**: Tự động tiêm thẻ nội dung phục hồi màu xanh ngọc ngay bên dưới bong bóng chat bị thu hồi trong cửa sổ Zalo.
-- 🌐 **Web Dashboard hiện đại (`localhost:9333`)**:
-  - Tìm kiếm toàn văn (full-text search) theo nội dung, tên người gửi, thời gian.
-  - Bộ lọc tin nhắn thường vs tin nhắn đã thu hồi.
-  - Trình duyệt ảnh/video/file đính kèm offline trực quan.
-- 🔔 **Thông báo Windows Toast tức thì**: Hiện thông báo góc màn hình ngay khi có tin nhắn bị thu hồi, kèm trích dẫn nội dung gốc.
-- 🔒 **Chế độ Zero-Leak & Sanitize 1-Chạm**: Toàn bộ dữ liệu nằm 100% trên máy bạn. Đi kèm script `sanitize.ps1` (`npm run clean`) để xóa sạch chat logs bất kỳ lúc nào.
-
----
-
-## 🏛️ Kiến trúc & Nguyên lý hoạt động
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Sender as Người gửi
-    participant ZaloServer as Máy chủ Zalo
-    participant ZaloApp as Zalo PC (Electron)
-    participant RAM as Redux Store (RAM)
-    participant Agent as Zalo Recall Agent (CDP)
-    participant LocalDB as Kho lưu trữ Local (data/)
-    actor You as Bạn (Người nhận)
-
-    Sender->>ZaloServer: Gửi tin nhắn mới
-    ZaloServer->>ZaloApp: Đẩy tin nhắn xuống
-    ZaloApp->>RAM: Giải mã & lưu vào Redux State
-    Agent->>RAM: store.subscribe() chụp Snapshot (msgId, nội dung)
-    Agent->>LocalDB: Lưu trữ an toàn vào messages.jsonl
-
-    Note over Sender,You: Người gửi nhấn "Thu hồi tin nhắn"
-    Sender->>ZaloServer: Yêu cầu thu hồi (MSG_UNDO)
-    ZaloServer->>ZaloApp: Lệnh xóa nội dung
-    ZaloApp->>RAM: Đổi msgType thành MSG_UNDO, xóa text
-    Agent->>RAM: Diffing phát hiện nội dung bị xóa!
-    Agent->>LocalDB: Ghi nhận sự kiện vào recalls.jsonl
-    Agent-->>ZaloApp: Tiêm In-App Overlay hiển thị tin nhắn gốc
-    Agent-->>You: Bật thông báo Windows Toast & cập nhật Web Dashboard
-```
-
----
-
-## 📁 Cấu trúc thư mục
-
-```
-zalo-recall-capture/
-├── assets/
-│   └── banner.jpg               # Banner giới thiệu dự án
-├── data/
-│   ├── .gitkeep
-│   ├── messages.example.jsonl   # File mẫu tin nhắn đã chuẩn hóa
-│   ├── recalls.example.jsonl    # File mẫu sự kiện thu hồi
-│   ├── media/                   # Lưu trữ ảnh/video đã chụp (được ignore)
-│   └── _pngcache/               # Cache ảnh đã giải mã từ .jxl (được ignore)
-├── autostart.ps1                # Script chạy ngầm tự động cùng Windows
-├── capture-agent.mjs            # CDP Client + Web Dashboard Server (:9333)
-├── hook.js                      # Mã tiêm vào Zalo: hook Redux, diffing, overlay
-├── install-autostart.ps1        # Cài đặt Windows Scheduled Task
-├── jxl.mjs                      # Bộ giải mã ảnh JPEG-XL sang PNG
-├── lock-data.ps1                # Phân quyền Windows ACL bảo vệ thư mục data/
-├── sanitize.ps1                 # Xóa sạch dữ liệu chat & cache cá nhân (1-click)
-├── start.ps1                    # Khởi động Zalo debug mode + Agent + Dashboard
-├── stop.ps1                     # Tắt chế độ debug, mở lại Zalo bình thường
-├── toast.ps1                    # Hiển thị thông báo Windows Toast
-├── uninstall-autostart.ps1      # Gỡ bỏ Scheduled Task khởi động cùng Windows
-├── .env.example                 # Cấu hình cổng CDP & Viewer mẫu
-└── .gitignore                   # Ngăn chặn tuyệt đối commit dữ liệu chat cá nhân
-```
-
----
-
-## 🚀 Hướng dẫn sử dụng
-
-### Yêu cầu hệ thống
-- Hệ điều hành: Windows 10 hoặc Windows 11
-- Node.js phiên bản `>= 18.0.0`
-- Ứng dụng Zalo PC chính thức đã cài đặt
-
-### 1. Tải mã nguồn & Cài đặt
-Mở PowerShell tại thư mục làm việc:
 ```powershell
 git clone https://github.com/thanhduykx/zalo-recall-capture.git
 cd zalo-recall-capture
+node --version
 npm install
 ```
 
-### 2. Khởi chạy giám sát
-```powershell
-powershell -ExecutionPolicy Bypass -File .\start.ps1
-```
-- Script sẽ tự động đóng Zalo đang mở và khởi động lại với cổng debug CDP (`9222`).
-- Trình duyệt tự động mở trang quản trị tại: [http://localhost:9333](http://localhost:9333).
-- Cửa sổ Zalo PC hoạt động bình thường, sẵn sàng bắt mọi tin nhắn thu hồi!
+Nếu tải ZIP: chọn **Code → Download ZIP**, giải nén toàn bộ, mở PowerShell trong thư mục có `package.json`, rồi chạy `node --version` và `npm install`.
 
-### 3. Tắt ứng dụng
-- Tại cửa sổ console của Agent, nhấn `Ctrl + C`.
-- Chạy lệnh sau để trả Zalo về trạng thái bình thường:
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File .\stop.ps1
-  ```
+Không cần chạy PowerShell bằng quyền Administrator.
 
-### 4. Tự động chạy khi mở máy (Tùy chọn)
-Nếu muốn công cụ luôn chạy ngầm bảo vệ tin nhắn mà không cần bật thủ công mỗi ngày:
+## 2. Khởi chạy trên máy gặp lỗi trong ảnh
+
+Chạy tại thư mục có `start.ps1`:
+
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install-autostart.ps1
-```
-*Để gỡ bỏ chế độ tự khởi động:*
-```powershell
-powershell -ExecutionPolicy Bypass -File .\uninstall-autostart.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 -Transport Pipe
 ```
 
----
+Script sẽ đóng/mở lại Zalo PC để tạo hai pipe kết nối với agent. **Không truyền hai cờ debug TCP bị từ chối.** Trang xem ở [http://localhost:9333](http://localhost:9333).
 
-## 🛡️ Bảo mật & Quyền riêng tư
+Dấu hiệu kết nối thành công trong console:
 
-1. **Cam kết 100% Dữ liệu Cục bộ (Local Only)**:
-   - Toàn bộ nội dung tin nhắn, hình ảnh và lịch sử thu hồi chỉ được lưu tại thư mục `data/` trên máy tính của bạn.
-   - Không có bất kỳ kết nối mạng nào ra máy chủ bên ngoài hay bên thứ ba.
-2. **Khóa quyền truy cập Windows (`lock-data.ps1`)**:
-   - Sử dụng lệnh `.\lock-data.ps1` để thiết lập danh sách kiểm soát truy cập (ACL) Windows, chỉ cho phép tài khoản đăng nhập hiện tại và SYSTEM được đọc thư mục `data/`.
-3. **Dọn sạch dữ liệu cá nhân (`npm run clean`)**:
-   - Trước khi chia sẻ mã nguồn hoặc khi muốn làm sạch lịch sử, chỉ cần chạy:
-     ```powershell
-     npm run clean
-     ```
-   - Script `sanitize.ps1` sẽ lập tức xóa sạch toàn bộ chat log, file media và bộ nhớ đệm, khôi phục trạng thái hoàn toàn ẩn danh.
+```text
+Zalo PC pipe ready: Zalo/...
+CDP up via pipe; ... targets
+hook: msg-store-found
+```
 
----
+Sau đó:
 
-## ⚖️ Tuyên bố từ chối trách nhiệm (Disclaimer)
+1. Đợi Zalo PC đăng nhập xong và mở một cuộc trò chuyện có tin nhắn.
+2. Dashboard phải báo đã kết nối và số tin nhận **trong phiên hiện tại** tăng lên.
+3. Nhờ tài khoản khác gửi một tin thử vào cuộc trò chuyện đó.
+4. Chờ ít nhất 3 giây, rồi thu hồi tin thử từ tài khoản gửi.
+5. Kiểm tra tab **Tin thu hồi** và overlay trong cửa sổ Zalo.
 
-- Dự án này được phát triển cho mục đích học tập, nghiên cứu công nghệ Chromium/Electron DevTools Protocol và phục vụ nhu cầu sao lưu dữ liệu cá nhân của chính chủ tài khoản.
-- Tác giả không chịu trách nhiệm cho bất kỳ hành vi sử dụng sai mục đích, theo dõi trái phép hoặc vi phạm điều khoản dịch vụ của bên thứ ba. Hãy luôn tôn trọng quyền riêng tư của người khác.
+Kho có tin cũ hoặc dashboard mở được **không tự chứng minh** agent đang nhận tin mới. Kiểm tra trạng thái và bộ đếm phiên hiện tại.
 
----
+## 3. Chế độ tự chọn và TCP cũ
 
-<div align="center">
-  <sub>Được phát triển với mục tiêu bảo vệ dữ liệu và nâng cao trải nghiệm người dùng số 🇻🇳</sub>
-</div>
+Tự chọn, dùng được cho cả script chạy tay và chạy ngầm:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1
+```
+
+- `Auto` là mặc định: bản từ 26.11.20 chọn pipe ngay; bản cũ thử TCP và chuyển sang pipe khi TCP thất bại.
+- `Pipe`: ép dùng pipe, không mở cổng debug TCP trên Zalo.
+- `Tcp`: chỉ thử cách cũ, báo lỗi nếu Zalo từ chối cờ.
+
+Ví dụ kiểm tra TCP và đổi cổng dashboard:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 -Transport Tcp -CdpPort 9222 -ViewerPort 9335
+```
+
+`-CdpPort` chỉ có tác dụng với TCP. Cổng dashboard là 9333 mặc định ở cả hai chế độ.
+
+## 4. Cập nhật từ bản cũ
+
+1. Dừng console agent cũ bằng `Ctrl+C`. Nếu bản cũ đang chạy ẩn, dừng đúng tiến trình agent cũ của công cụ trước khi cập nhật.
+2. Với bản Git, chạy:
+
+```powershell
+git pull --ff-only origin main
+npm install
+powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 -Transport Pipe
+```
+
+Nếu Git báo có file đã sửa: lưu bản sửa riêng trước, không chạy lệnh reset/xóa để ép cập nhật.
+
+Với bản ZIP: giải nén phiên bản mới vào thư mục riêng rồi chạy `npm install`. Nếu muốn giữ lịch sử, sao chép thư mục `data/` của bản cũ sang bản mới khi cả hai agent đã dừng. Không chia sẻ thư mục này vì chứa tin nhắn cá nhân.
+
+Từ bản 1.1.0, launcher nhận diện agent theo đường dẫn script đầy đủ của chính thư mục dự án. Không tắt mọi tiến trình Node.js trên máy.
+
+## 5. Dừng và chạy ngầm
+
+Dừng agent console bằng `Ctrl+C`. Để dừng agent của thư mục này và mở Zalo PC bình thường:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\stop.ps1
+```
+
+Chạy pipe ngầm ngay:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\autostart.ps1 -Transport Pipe
+```
+
+Cài tự khởi động khi đăng nhập Windows, dùng chế độ Auto:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1
+```
+
+Nếu đã đăng ký task từ thư mục cũ rồi chuyển công cụ sang thư mục mới, chạy lại script cài task tại thư mục mới.
+
+Gỡ tự khởi động:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall-autostart.ps1
+```
+
+Gỡ task không tự xóa kho tin nhắn.
+
+## 6. Xử lý lỗi
+
+### `refusing to start, disallowed switch: remote-debugging-port, remote-allow-origins`
+
+Đây là Zalo từ chối cờ khởi động TCP. Đổi cổng, cài lại npm hoặc mở firewall không giải quyết việc từ chối cờ. Dùng lệnh `-Transport Pipe` ở phần 2.
+
+### `CDP_PIPE_BLOCKED`
+
+Ứng dụng cũng từ chối cờ pipe. Cần kiểm tra đúng bản Zalo và log của máy đó để có bản sửa tiếp theo. Không tắt kiểm tra toàn vẹn, không vá file Zalo và không tự hạ phiên bản trên dữ liệu đang dùng.
+
+### `CDP pipe timeout: Browser.getVersion` hoặc `Zalo pipe exited`
+
+Zalo chưa chấp nhận kết nối hoặc tiến trình đã đóng. Dừng agent cũ, chờ Zalo đóng hết rồi chạy lại một lần bằng `-Transport Pipe`. Nếu lặp lại, gửi phiên bản Zalo và log khởi động; cần phân tích log trước khi thử tiếp.
+
+### `EADDRINUSE` / dashboard không mở được
+
+Cổng dashboard đang được dùng. Dừng agent cũ hoặc chọn cổng khác:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 -Transport Pipe -ViewerPort 9335
+```
+
+Sau đó mở [http://localhost:9335](http://localhost:9335).
+
+### Đã kết nối nhưng số tin phiên hiện tại vẫn là 0
+
+Mở một cuộc trò chuyện và đợi tin nhắn tải xong. Chỉ các tin đã được hook quan sát mới có bản gốc để đối chiếu. Tin đã thu hồi trước khi bật tool có thể không khôi phục được.
+
+Nếu `msg-store-found` không xuất hiện dù chat đã tải xong, cấu trúc renderer có thể đã đổi. Ghi lại phiên bản Zalo và log để sửa adapter.
+
+### Vị trí log
+
+- Pipe: `data/zalo-pipe.log`.
+- Khởi động TCP: `data/zalo-start.stdout.log`, `data/zalo-start.stderr.log`.
+- Chạy ngầm: `data/autostart.log`, `data/agent.log`, `data/agent.err.log`.
+
+Log có thể chứa dữ liệu cá nhân. Che nội dung tin nhắn, tên người dùng và mã định danh trước khi chia sẻ.
+
+## 7. Kiểm thử
+
+Kiểm tra tự động, dùng fixture và socket loopback; không gửi tin nhắn thật:
+
+```powershell
+npm test
+npm run test:startup
+npm run test:ports
+```
+
+Kiểm tra trực tiếp sau khi đã chạy tool và mở một hội thoại:
+
+```powershell
+node .\tests\live-smoke.mjs
+```
+
+Kiểm tra live chỉ in trạng thái, phiên bản và số lượng. Với pipe, nó yêu cầu có bản ghi nhận trong phiên hiện tại, không lấy số tin cũ trên đĩa làm bằng chứng. Để xác minh thu hồi thật, làm đầy đủ các bước gửi/thu hồi ở phần 2.
+
+## 8. Dữ liệu và giới hạn
+
+- Tin nhắn và media được lưu trong `data/`, được Git ignore. Agent có thể tải media từ URL trong tin nhắn; dashboard chỉ lắng nghe trên `127.0.0.1`.
+- Nội dung đầy đủ đã quan sát được giữ để đối chiếu thu hồi. Preview sidebar chỉ là phần xem trước, có thể bị cắt ngắn; bản ghi sidebar có thể trùng một sự kiện đã bắt theo `msgId`.
+- Không bảo đảm khôi phục media đã mất cache hoặc nội dung chưa từng được ghi nhận.
+- `npm run clean` xóa kho tin, media và log theo `sanitize.ps1`. Chỉ chạy khi thực sự muốn xóa dữ liệu.
+- Các launcher cấu hình transport/đường dẫn cho agent. `npm start` chạy agent trực tiếp và mặc định dùng TCP; không tự khởi động Zalo. Dự án không tự nạp `.env`.
+- Công cụ dành cho tài khoản của chính người dùng trên máy đó. Cấu trúc nội bộ và khả năng CDP của Zalo có thể thay đổi theo phiên bản.
+
+## Các file chính
+
+- `start.ps1`: khởi chạy tương tác và tự chọn transport.
+- `autostart.ps1`: khởi chạy agent ẩn.
+- `cdp-startup.ps1`: kiểm tra khởi động và quản lý agent của thư mục dự án.
+- `cdp-pipe.mjs`: CDP qua pipe, định tuyến lệnh và sự kiện theo session.
+- `capture-agent.mjs`: thu thập, lưu kho, tải media và phục vụ dashboard.
+- `hook.js`: quan sát kho tin nhắn và hiển thị overlay trong Zalo PC.
+- `tests/`: fixture, kiểm tra hồi quy và kiểm tra live.

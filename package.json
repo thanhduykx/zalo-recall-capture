@@ -1,11 +1,17 @@
 {
   "name": "zalo-recall-capture",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Zalo PC recall capture via Chrome DevTools Protocol (CDP) & Redux store diffing",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "start": "node capture-agent.mjs",
+    "test": "node --test tests/cdp-pipe.test.mjs",
+    "test:startup": "powershell -NoProfile -ExecutionPolicy Bypass -File tests/startup.Tests.ps1",
+    "test:ports": "powershell -NoProfile -ExecutionPolicy Bypass -File tests/port-probe.Tests.ps1",
     "clean": "powershell -ExecutionPolicy Bypass -File ./sanitize.ps1"
   },
   "dependencies": {
