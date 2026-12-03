@@ -15,6 +15,8 @@ Ghi lại tin nhắn đã quan sát trong ứng dụng **Zalo PC** và giữ b�
 
 **Zalo 26.11.20: hiện chưa tương thích trên bản đã được người dùng báo lỗi.** Log từ máy đó xác nhận ứng dụng từ chối cả TCP (`remote-debugging-port`, `remote-allow-origins`) và pipe (`remote-debugging-pipe`). Pipe chỉ được kiểm thử thành công trên 26.10.20; không phải bản sửa đã được xác minh cho 26.11.20. Đổi cổng, cài lại npm hoặc thử lại cùng lệnh không xử lý được việc ứng dụng từ chối cờ.
 
+**Bản 1.2.0 bổ sung hướng thử nghiệm có chủ đích:** [tạo một bản sao chương trình chỉ mở pipe](#thử-nghiệm-bản-sao-zalo-pc-khi-cả-tcp-và-pipe-bị-chặn). Công cụ không tự áp dụng cách này khi chạy Auto và không sửa bản cài gốc.
+
 ## 1. Cài đặt lần đầu
 
 Yêu cầu:
@@ -84,6 +86,52 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 -Transport Tcp -
 
 `-CdpPort` chỉ có tác dụng với TCP. Cổng dashboard là 9333 mặc định ở cả hai chế độ.
 
+## Thử nghiệm bản sao Zalo PC khi cả TCP và pipe bị chặn
+
+### Đã tìm thấy gì
+
+Đã tải gói macOS 26.11.20 từ máy chủ Zalo và đọc được `debug-guard.js`, chứa đúng thông báo từ chối trong ảnh lỗi. Guard chặn 11 cờ debug và chỉ mở chế độ debug khi token Ed25519 có chữ ký được tin cậy, đúng máy, đúng phiên bản và còn hạn. Biến `ZPC_DEBUG_UNLOCKED=1` không thay thế việc xác thực token. Token do nhà phát hành cấp là đường mở debug có sẵn; dự án không có khóa ký và không tạo token giả.
+
+Một hướng khác là bản sao chương trình cục bộ. Công cụ mới chỉ xóa mục `remote-debugging-pipe` khỏi danh sách chặn trên bản sao, giữ nguyên các mục khác. Nếu native runtime bật kiểm tra ASAR, công cụ đổi đúng fuse đó **trên EXE của bản sao** để cho phép ASAR đã sửa. Khi đổi EXE, chữ ký số gốc của **bản sao** không còn hợp lệ. Không đổi cookie-encryption fuse và không sửa file trong thư mục cài đặt nguồn.
+
+### Phạm vi kiểm chứng của hướng này
+
+- Đã sửa và kiểm tra cấu trúc ASAR thật của gói macOS 26.11.20: giữ nguyên độ dài/offset và cập nhật hash của file guard.
+- Đã chạy guard chính thức 26.11.20 trong một ứng dụng mẫu trên runtime Electron Windows lấy từ bộ cài 26.11.12: bản nguồn từ chối pipe, bản sao mở pipe thành công; file nguồn không đổi.
+- Các kiểm tra tự động xác minh chỉ gỡ cấm pipe, không đổi các fuse khác, không ghi đè thư mục đích có sẵn và không sao chép thư mục profile.
+- **Chưa chạy toàn bộ Zalo Windows 26.11.20.** Đây là hướng thử nghiệm để kiểm chứng trên chính máy gặp lỗi, không phải kết quả đã xác nhận hỗ trợ đầy đủ phiên bản đó. Runtime mới có thể còn kiểm tra khác.
+
+### Cách thử trên máy đang cài 26.11.20
+
+Tải/cập nhật bản mới của công cụ rồi mở PowerShell trong thư mục có `prepare-runtime-copy.mjs`. Lệnh đầu **chỉ kiểm tra**, chưa ghi gì:
+
+```powershell
+$zaloSource = Join-Path $env:LOCALAPPDATA 'Programs\Zalo\Zalo-26.11.20'
+node .\prepare-runtime-copy.mjs --source "$zaloSource"
+```
+
+Chỉ tiếp tục nếu có `inspectionOnly: true` và `recognizedGuard: true`. Nếu báo không nhận diện được guard/fuse/ASAR thì dừng và gửi thông báo lỗi; công cụ sẽ không đoán vị trí để vá.
+
+Đóng Zalo trước bước sao chép để tránh cập nhật chương trình giữa lúc đang chép. Tạo bản sao vào một thư mục **mới**, nằm ngoài thư mục nguồn. Việc tạo bản sao là lựa chọn riêng qua `--create`:
+
+```powershell
+node .\prepare-runtime-copy.mjs --source "$zaloSource" --destination .\data\pc-copy-26.11.20 --create
+```
+
+Đợi kết quả có `complete: true`, rồi chạy **EXE của bản sao**:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 -Transport Pipe -ZaloExe .\data\pc-copy-26.11.20\Zalo.exe
+```
+
+Sau đó kiểm tra nhận tin/thu hồi theo phần 2. Nếu vẫn lỗi, giữ lại `data/zalo-pipe.log` và thông báo từ chương trình; không coi bản sao tạo xong là đã kết nối thành công.
+
+Bản sao và manifest `zcap-runtime-copy.json` nằm trong `data/`, được Git ignore. Manifest lưu hash nguồn/đích để đối chiếu; launcher kiểm tra trạng thái hoàn tất và hash EXE/ASAR trước khi mở bản sao. Thư mục đích đã tồn tại sẽ bị từ chối thay vì ghi đè. Bản sao lỗi giữa chừng giữ trạng thái chưa hoàn tất và không được chạy. Chuẩn bị vài trăm MB đến hơn 1 GB dung lượng tùy gói Zalo.
+
+Để quay về bản cài gốc, chạy `stop.ps1` rồi mở shortcut Zalo bình thường. Auto và task tự khởi động vẫn chọn bản cài gốc; không tự chuyển sang bản sao thử nghiệm.
+
+Nguồn phân tích: [gói macOS 26.11.20 từ máy chủ Zalo](https://res-download-pc.zadn.vn/mac/ZaloSetup-universal-26.11.20.dmg), [Electron Fuses](https://www.electronjs.org/docs/latest/tutorial/fuses), [ASAR Integrity](https://www.electronjs.org/docs/latest/tutorial/asar-integrity). Gói macOS chỉ được đọc/phân tích trên máy Windows; không được coi là kiểm thử ứng dụng Windows.
+
 ## 4. Cập nhật từ bản cũ
 
 1. Dừng console agent cũ bằng `Ctrl+C`. Nếu bản cũ đang chạy ẩn, dừng đúng tiến trình agent cũ của công cụ trước khi cập nhật.
@@ -139,11 +187,11 @@ Gỡ task không tự xóa kho tin nhắn.
 
 ### `CDP_PIPE_BLOCKED`
 
-Ứng dụng cũng từ chối cờ pipe. Trường hợp này đã được báo cáo trên Zalo 26.11.20 và chưa có cách kết nối PC tương thích được xác minh trong dự án.
+Ứng dụng cũng từ chối cờ pipe. Trường hợp này đã được báo cáo trên Zalo 26.11.20. Xem phần thử nghiệm bản sao ở trên; chưa có kết quả chạy toàn bộ bản Windows này được xác minh trong dự án.
 
 Để tái hiện và sửa đúng bản này, cần bộ cài tương ứng hoặc bản nén thư mục chương trình `%LOCALAPPDATA%\Programs\Zalo\Zalo-26.11.20` của máy gặp lỗi. Không gửi thư mục `ZaloData`, kho `data/` của công cụ, cookie hay thông tin đăng nhập. Chỉ log lỗi không đủ để xác định cách thay thế cơ chế kết nối bị chặn.
 
-Không tự hạ phiên bản trên dữ liệu đang dùng hoặc tắt kiểm tra toàn vẹn để thử một cách chưa được kiểm chứng.
+Không tự hạ phiên bản trên dữ liệu đang dùng. Quy trình thử nghiệm chỉ đổi bản sao mới và được chọn riêng qua `--create`; không tự tắt kiểm tra toàn vẹn của bản cài nguồn.
 
 ### `CDP pipe timeout: Browser.getVersion` hoặc `Zalo pipe exited`
 
@@ -206,6 +254,7 @@ Kiểm tra live chỉ in trạng thái, phiên bản và số lượng. Với pi
 - `autostart.ps1`: khởi chạy agent ẩn.
 - `cdp-startup.ps1`: kiểm tra khởi động và quản lý agent của thư mục dự án.
 - `cdp-pipe.mjs`: CDP qua pipe, định tuyến lệnh và sự kiện theo session.
+- `prepare-runtime-copy.mjs`, `runtime-copy.mjs`: kiểm tra và tạo bản sao PC thử nghiệm, chỉ khi chọn `--create`.
 - `capture-agent.mjs`: thu thập, lưu kho, tải media và phục vụ dashboard.
 - `hook.js`: quan sát kho tin nhắn và hiển thị overlay trong Zalo PC.
 - `tests/`: fixture, kiểm tra hồi quy và kiểm tra live.

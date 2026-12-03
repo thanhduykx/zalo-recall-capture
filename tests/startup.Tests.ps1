@@ -116,3 +116,48 @@ Remove-Variable zcapTestOutput, zcapTestAgentStarted, zcapTestBrowserStarted, zc
     Write-Host 'PASS: stopping an agent preserves other projects and unknown relative invocations'
     Remove-Variable zcapStoppedIds -Scope Global
 }
+& {
+    $global:zcapCustomStarted = $false
+    function Resolve-Path { [pscustomobject]@{Path='C:\Isolated PC\Zalo.exe'} }
+    function Test-Path { param($LiteralPath) $LiteralPath -notlike '*zcap-runtime-copy.json' }
+    function Get-ChildItem { throw 'Custom executable must not use installed-version discovery' }
+    function Get-CimInstance { @() }
+    function Get-Process { @() }
+    function Stop-Process { }
+    function Start-Sleep { }
+    function New-Item { }
+    function Start-Process { }
+    function node { $global:zcapCustomStarted = $true; $global:LASTEXITCODE = 0 }
+    & (Join-Path $repository 'start.ps1') -ZaloExe 'C:\Isolated PC\Zalo.exe'
+    if (-not $global:zcapCustomStarted -or $env:ZCAP_ZALO_EXE -ne 'C:\Isolated PC\Zalo.exe' -or $env:ZCAP_TRANSPORT -ne 'pipe') {
+        throw 'Custom program copy was not selected'
+    }
+    Write-Host 'PASS: explicit program-copy path selects that executable and pipe'
+    Remove-Variable zcapCustomStarted -Scope Global
+}
+foreach ($scenario in @('incomplete','changed','complete')) {
+    & {
+        $global:zcapManifestScenario = $scenario
+        $global:zcapManifestStarted = $false
+        function Resolve-Path { [pscustomobject]@{Path='C:\Verified PC\Zalo.exe'} }
+        function Test-Path { $true }
+        function Get-Content {
+            @{format=1;complete=($global:zcapManifestScenario -ne 'incomplete');copiedExeSha256=('A'*64);copiedAsarSha256=('A'*64)} | ConvertTo-Json
+        }
+        function Get-FileHash { [pscustomobject]@{Hash=$(if($global:zcapManifestScenario -eq 'changed'){'B'*64}else{'A'*64})} }
+        function Get-CimInstance { @() }
+        function Get-Process { @() }
+        function Stop-Process { }
+        function Start-Sleep { }
+        function New-Item { }
+        function Start-Process { }
+        function node { $global:zcapManifestStarted = $true; $global:LASTEXITCODE = 0 }
+        $startupError = $null
+        try { & (Join-Path $repository 'start.ps1') -ZaloExe 'C:\Verified PC\Zalo.exe' } catch { $startupError = $_.Exception.Message }
+        if ($scenario -eq 'complete') {
+            if (-not $global:zcapManifestStarted -or $startupError) { throw 'Verified complete copy did not launch' }
+        } elseif ($global:zcapManifestStarted -or -not $startupError) { throw "Unsafe copy launched: $scenario" }
+        Write-Host "PASS: program-copy manifest $scenario"
+        Remove-Variable zcapManifestScenario, zcapManifestStarted -Scope Global
+    }
+}
