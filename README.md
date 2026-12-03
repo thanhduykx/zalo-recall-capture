@@ -85,6 +85,8 @@ HTTPS sau giải mã TLS chưa chắc chứa tin nhắn đọc được. Adapter
 
 Chỉ các miền Zalo được xử lý. Proxy chỉ lắng nghe `127.0.0.1`. Không tiêm JavaScript vào trang đăng nhập, không gửi tin hay phát lại yêu cầu thay cho người dùng. Nội dung được mã hóa đầu cuối ở lớp Signal/Sync2 không tự trở thành plaintext chỉ bằng cách cài CA; định dạng không hỗ trợ được đếm trong chẩn đoán thay vì được báo là khôi phục thành công.
 
+**Proxy** chuyển lưu lượng của tiến trình Zalo qua công cụ. **CA** ký chứng chỉ cho chặng Zalo → proxy để ứng dụng chấp nhận kết nối TLS đó; proxy tạo một kết nối TLS riêng tới máy chủ Zalo. CA được tin cậy trong tài khoản Windows không bị Windows giới hạn riêng cho ứng dụng Zalo, dù launcher chỉ đặt proxy cho Zalo và adapter chỉ đọc các miền đã cho phép. Vì vậy không chia sẻ private key và gỡ CA tạm khi kết thúc. CA không khôi phục tin đã mất trước khi bật công cụ và không tự mở được mọi loại mã hóa của ứng dụng.
+
 ### Cài thành phần Python riêng
 
 Cần Node.js 22+, Python 3.12+ và bộ Zalo PC gốc có chữ ký hợp lệ. Đã dùng Python 3.13.7 và mitmproxy 12.3.1 để kiểm thử.
@@ -98,6 +100,16 @@ python -m venv .venv-mitm
 Không cài thư viện này vào môi trường Python của dự án khác. `requirements-mitm.txt` khóa mitmproxy và bản vá pyasn1; CA/private key của từng máy được tạo riêng, không nằm trong repository.
 
 ### Chạy với CA tạm thời
+
+Trên máy mới, tải/clone repository sạch và tạo lại `.venv-mitm` theo phần trên. **Không chép `data/`, CA/private key hoặc `.venv-mitm` từ máy cũ.** Mỗi máy tự tạo CA và dùng phiên đăng nhập Zalo PC của máy đó; không cần đường dẫn hay tài khoản Windows giống máy tác giả.
+
+Kiểm tra điều kiện khởi chạy trước, không thêm CA và không đóng/mở Zalo:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\start-mitm.ps1 -CheckOnly -PythonExe .\.venv-mitm\Scripts\python.exe
+```
+
+Kiểm tra này xác nhận Node/Python/thư viện, EXE Zalo có chữ ký hợp lệ và hai cổng còn trống. Nếu đang có phiên tool chạy, dừng phiên cũ hoặc chọn cổng khác khi kiểm tra. Nếu cài Zalo ngoài đường dẫn mặc định, thêm `-ZaloExe 'D:\Apps\Zalo\Zalo.exe'`. Kết quả đạt chưa thay thế kiểm thử nhận/thu hồi tin thật trên máy mới.
 
 Đọc thumbprint CA được script hiển thị. Chỉ dùng `-TrustCA` khi bạn chủ động đồng ý tin cậy CA riêng của công cụ trong tài khoản Windows đang dùng:
 
@@ -150,6 +162,7 @@ Không xóa chứng chỉ theo tên `mitmproxy`, vì máy có thể có CA khác
 
 ```powershell
 npm test
+npm run test:mitm-startup
 .\.venv-mitm\Scripts\python.exe -m unittest discover -s tests -p test_mitm_wire.py
 ```
 
@@ -346,6 +359,7 @@ Kiểm tra live chỉ in trạng thái, phiên bản và số lượng. Với pi
 - `start.ps1`: khởi chạy tương tác và tự chọn transport.
 - `autostart.ps1`: khởi chạy agent ẩn.
 - `start-mitm.ps1`: mở Zalo PC gốc qua proxy riêng, quản lý CA tạm thời.
+- `mitm-startup.ps1`: kiểm tra môi trường và tìm bản cài Zalo đầy đủ trên máy hiện tại.
 - `mitm-transport.mjs`, `mitm_addon.py`, `mitm_wire.py`: proxy, IPC và bộ đọc envelope/tin nhắn.
 - `mitm_ca.py`, `requirements-mitm.txt`: tạo CA riêng và khai báo phụ thuộc Python.
 - `cdp-startup.ps1`: kiểm tra khởi động và quản lý agent của thư mục dự án.
