@@ -41,9 +41,9 @@ Thay đường dẫn bằng EXE **đã kiểm thử pipe thành công**, hoặc 
 
 ### Ảnh và sticker
 
-Ảnh đã lưu dạng JPEG XL được chuyển sang PNG khi xem. Tin ảnh/sticker hiện trực tiếp trong kho tin và danh sách thu hồi, có liên kết mở lớn. Với sticker chỉ có `id/catId`, mở lại chat trong Zalo PC để hook đọc URL tệp mà component sticker đã tải. Tool không tự suy đoán URL từ ID; nếu thiếu tệp thì hiển thị lý do. GIF/WebP được hỗ trợ nếu Zalo cung cấp tệp đó; chưa tái tạo animation từ sprite sheet.
+Ảnh đã lưu dạng JPEG XL được chuyển sang PNG khi xem. Tin ảnh/sticker hiện trực tiếp trong kho tin, danh sách thu hồi và overlay trong bong bóng thu hồi của Zalo PC khi có tệp cục bộ; ảnh được phục vụ từ endpoint loopback chỉ đọc với token phiên ngẫu nhiên, rồi thử URL Zalo an toàn nếu cần. Với sticker chỉ có `id/catId`, mở lại chat trong Zalo PC để hook đọc URL tệp mà component sticker đã tải. Tool không tự suy đoán URL từ ID; nếu thiếu tệp thì hiển thị lý do. GIF/WebP được hỗ trợ nếu Zalo cung cấp tệp đó; chưa tái tạo animation từ sprite sheet.
 
-Đã kiểm tra một ảnh JXL thật đã lưu trả về PNG hợp lệ, 7 phần tử ảnh trong kho giải mã được trên trình duyệt, và 3 sticker thật hiển thị sau khi mở chat. Có thêm kiểm tra component fixture và UI để phòng hồi quy. Media đã hết hạn, mất cache hoặc chưa được Zalo giải mã vẫn có thể không tải được. MITM hỗ trợ trường URL ảnh/sticker trong envelope được hỗ trợ; không đọc được metadata chỉ tồn tại trong renderer như đường pipe.
+Đã kiểm tra một ảnh JXL thật đã lưu trả về PNG hợp lệ, 7 phần tử ảnh trong kho giải mã được trên trình duyệt, và 3 sticker thật hiển thị sau khi mở chat. Kiểm thử UI fixture xác nhận ảnh sticker đã lưu được nhúng trong bong bóng thu hồi; chưa kiểm chứng lần cuối trên cửa sổ Zalo thật sau thay đổi này. Media đã hết hạn, mất cache hoặc chưa được Zalo giải mã vẫn có thể không tải được.
 
 - Điều hướng riêng cho tin thu hồi, kho tin nhắn và media; hỗ trợ màn hình nhỏ và sáng/tối.
 - Lọc tin **Có bản gốc / Thiếu bản gốc / Chỉ có preview**, tìm nhanh và sao chép nội dung.
