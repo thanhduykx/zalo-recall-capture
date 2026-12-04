@@ -82,10 +82,10 @@ function setTab(next) {if (!labels[next]) return; tab = next; document.querySele
 document.querySelectorAll('[data-tab]').forEach(button => button.addEventListener('click', () => setTab(button.dataset.tab)));
 async function readJson(url, signal) {const response = await fetch(url, {signal, cache:'no-store'}); if(!response.ok) throw new Error('HTTP ' + response.status); return response.json();}
 function showConnection(stats) {
-  const connection = stats.connection || {}; const connected = connection.state === 'connected'; const receiving = connected && Number(connection.capturedThisRun) > 0; const method = connection.transport === 'mitm' ? 'MITM proxy' : connection.transport === 'pipe' ? 'CDP pipe' : 'CDP TCP';
+  const connection = stats.connection || {}; const connected = connection.state === 'connected'; const receiving = connected && Number(connection.capturedThisRun) > 0; const method = connection.transport === 'mitm' ? 'Kết nối nâng cao' : 'Kết nối ứng dụng';
   $('transport').textContent = method + (connection.zaloVersion ? ' · ' + connection.zaloVersion : '');
   $('connection').dataset.state = connected ? (receiving ? 'ready' : 'waiting') : 'error';
-  $('status-text').textContent = receiving ? 'Đang kết nối Zalo PC' : connected ? (connection.transport === 'mitm' ? 'Proxy sẵn sàng · Chưa nhận được tin' : connection.hookInstalled ? 'Đang chờ tin nhắn' : 'Đã kết nối · Đang tìm kho tin nhắn') : 'Chưa kết nối với Zalo PC';
+  $('status-text').textContent = receiving ? 'Đang kết nối Zalo PC' : connected ? (connection.transport === 'mitm' ? 'Kết nối sẵn sàng · Chưa nhận được tin' : connection.hookInstalled ? 'Đang chờ tin nhắn' : 'Đã kết nối · Đang tìm kho tin nhắn') : 'Chưa kết nối với Zalo PC';
   $('connection-description').textContent = receiving ? 'Bộ đếm phiên tăng khi có bản ghi; đây chưa phải xác nhận khôi phục sau thu hồi.' : connected ? 'Mở một cuộc trò chuyện và kiểm tra bộ đếm phiên này.' : 'Kiểm tra cửa sổ khởi chạy và xem hướng dẫn kết nối. Tin đã lưu vẫn có thể tìm trong kho.';
   const diagnostics = [['Phương thức',method],['Phiên bản',connection.zaloVersion || 'Chưa rõ']];
   if(connection.transport === 'mitm') diagnostics.push(['HTTPS',number(connection.httpsResponses)],['Gói đã giải mã',number(connection.decodedFrames)],['Lỗi giải mã',number(connection.decodeErrors)]);

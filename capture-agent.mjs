@@ -20,6 +20,7 @@ import { MitmTransport } from './mitm-transport.mjs';
 import { resolveRecallOriginal, unseenRecallIds } from './recall-originals.mjs';
 import { mediaCandidates, mediaView, storedMediaExtension, trustedMediaUrl } from './message-media.mjs';
 import { timestampMs, sentTime, recallTimeline, newestFirst } from './message-time.mjs';
+import {protectLocalHandler,boundedInteger,streamLocalFile} from './local-http.mjs';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 // Port resolution: env var wins, then the port published by start/autostart.ps1, then 9222.
@@ -233,7 +234,7 @@ function onRecall(rec) {
     };
     recalls.push(entry);
     recallStream.write(JSON.stringify(entry) + "\n");
-    log(`RECALL (sidebar) conv=${rec.convName || rec.conversationId} original="${String(rec.originalText).slice(0, 40)}"`);
+    log('RECALL (sidebar): preview preserved');
     toast(`🔓 Thu hồi trong "${rec.convName || "hội thoại"}"`, String(rec.originalText || "").slice(0, 180));
     return;
   }
@@ -267,9 +268,9 @@ function handleRecord(obj) {
   else if (kind === "action-type") { if (!seenActionTypes.has(data)) { seenActionTypes.add(data); } }
   else if (kind === "hook-status") {
     if (data === 'msg-store-found' || data === 'installed-v3-overlay') connection.hookInstalled = true;
-    log("hook:", data, "@", obj.href || "");
+    log('hook:', ['msg-store-found','msg-store-not-found','installed-v3-overlay'].includes(data) ? data : 'status update');
   }
-  else if (kind === "error") { log("hook-error:", data); }
+  else if (kind === "error") { log('hook reported an error'); }
 }
 
 // ---------- minimal CDP client ---------------------------------------------
@@ -383,7 +384,8 @@ async function attachLoop() {
         if (t.type !== "page") continue;
         if (!t.webSocketDebuggerUrl) continue;
         if (attached.has(t.id)) { if (!attached.get(t.id).alive) attached.delete(t.id); else continue; }
-        const label = (t.title || t.url || t.id).slice(0, 40);
+        let label = 'renderer';
+        try { label = path.basename(new URL(t.url).pathname).slice(0,40) || 'renderer'; } catch {}
         const cdp = new CDP(t.webSocketDebuggerUrl, t.id, label);
         try { await cdp.connect(); await cdp.setup(); attached.set(t.id, cdp); log(`attached: ${label}`); }
         catch (e) { log(`attach failed ${label}:`, e.message); }
@@ -457,21 +459,21 @@ function extractText(o) {
   return f.content || f.body || f.message || f.title || null;
 }
 
-const server = http.createServer(async (req, res) => {
+const server = http.createServer(protectLocalHandler(async (req, res) => {
   if (req.url === "/" || req.url.startsWith("/index")) {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     res.end(VIEWER_HTML);
   } else if (req.url === '/favicon.ico' || req.url === '/app-icon.png') {
     const iconFile = req.url === '/favicon.ico' ? 'recall-tray.ico' : 'recall-icon.png';
     res.writeHead(200, {'content-type': req.url === '/favicon.ico' ? 'image/x-icon' : 'image/png'});
-    fs.createReadStream(path.join(__dir, 'assets', iconFile)).pipe(res);
+    streamLocalFile(path.join(__dir, 'assets', iconFile),res);
   } else if (req.url.startsWith("/api/recalled")) {
     res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ stats: { messages: messages.size, recalls: recalls.length }, recalls: recalledView() }));
   } else if (req.url.startsWith("/api/search")) {
     const u = new URL(req.url, "http://x");
     const q = u.searchParams.get("q") || "";
-    const limit = Math.min(1000, Number(u.searchParams.get("limit")) || 300);
+    const limit = boundedInteger(u.searchParams.get("limit"),300,1000) || 300;
     res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ stats: { messages: messages.size, people: nameByUid.size }, results: searchArchive(q, limit) }));
   } else if (req.url.startsWith("/media/")) {
@@ -482,15 +484,15 @@ const server = http.createServer(async (req, res) => {
         const ext = path.extname(fp).toLowerCase();
         const displayPath = ext === '.jxl' ? await jxlToPng(fp, PNG_CACHE, 1600) : fp;
         res.writeHead(200, { "content-type": ext === '.jxl' ? 'image/png' : (CTYPE[ext] || 'application/octet-stream'), 'x-content-type-options':'nosniff' });
-        fs.createReadStream(displayPath).pipe(res);
+        streamLocalFile(displayPath,res);
       } catch { res.writeHead(422); res.end('Media could not be decoded'); }
     } else { res.writeHead(404); res.end("no media"); }
   } else if (req.url.startsWith("/api/media-cache")) {
     const u = new URL(req.url, "http://x");
     const kind = u.searchParams.get("kind") || "";
     const q = (u.searchParams.get("q") || "").toLowerCase();
-    const limit = Math.min(500, Number(u.searchParams.get("limit")) || 120);
-    const offset = Number(u.searchParams.get("offset")) || 0;
+    const limit = boundedInteger(u.searchParams.get("limit"),120,500) || 120;
+    const offset = boundedInteger(u.searchParams.get("offset"),0,1000000);
     let idx = getMediaIndex();
     if (kind) idx = idx.filter((m) => m.kind === kind);
     if (q) idx = idx.filter((m) => m.rel.toLowerCase().includes(q));
@@ -510,19 +512,19 @@ const server = http.createServer(async (req, res) => {
       if (ext === ".jxl") {
         const png = await jxlToPng(fp, PNG_CACHE, thumb ? 480 : 1600);
         res.writeHead(200, { "content-type": "image/png", "cache-control": "max-age=86400" });
-        fs.createReadStream(png).pipe(res);
+        streamLocalFile(png,res);
       } else {
         res.writeHead(200, { "content-type": CTYPE[ext] || "application/octet-stream", "cache-control": "max-age=86400" });
-        fs.createReadStream(fp).pipe(res);
+        streamLocalFile(fp,res);
       }
-    } catch (e) { res.writeHead(500); res.end("convert error: " + e.message); }
+    } catch (e) { res.writeHead(500); res.end("Media could not be decoded"); }
   } else if (req.url.startsWith("/api/stats")) {
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ application:'zalo-recall-capture', repository:__dir, messages: messages.size, recalls: recalls.length, actionTypes: [...seenActionTypes].sort(), connection }));
   } else {
     res.writeHead(404); res.end("not found");
   }
-});
+}));
 
 const VIEWER_HTML = fs.readFileSync(path.join(__dir, "viewer.html"), "utf8");
 

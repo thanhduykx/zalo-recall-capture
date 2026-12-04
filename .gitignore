@@ -21,7 +21,17 @@ data/_pngcache/*
 *.log
 .env
 .env.local
+.env.*
+!.env.example
 
 # OS files
 Thumbs.db
 .DS_Store
+
+# Local credentials and certificate exports must not be published
+*.pem
+*.key
+*.pfx
+*.p12
+*.cer
+*.crt
