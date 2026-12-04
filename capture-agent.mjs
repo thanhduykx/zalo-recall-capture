@@ -460,6 +460,10 @@ const server = http.createServer(async (req, res) => {
   if (req.url === "/" || req.url.startsWith("/index")) {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     res.end(VIEWER_HTML);
+  } else if (req.url === '/favicon.ico' || req.url === '/app-icon.png') {
+    const iconFile = req.url === '/favicon.ico' ? 'recall-tray.ico' : 'recall-icon.png';
+    res.writeHead(200, {'content-type': req.url === '/favicon.ico' ? 'image/x-icon' : 'image/png'});
+    fs.createReadStream(path.join(__dir, 'assets', iconFile)).pipe(res);
   } else if (req.url.startsWith("/api/recalled")) {
     res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ stats: { messages: messages.size, recalls: recalls.length }, recalls: recalledView() }));

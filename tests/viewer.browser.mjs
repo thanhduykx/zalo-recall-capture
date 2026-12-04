@@ -21,6 +21,7 @@ let connection = {transport:'pipe',state:'connected',capturedThisRun:12,hookInst
 const server = http.createServer(async (request,response) => {
   const url = new URL(request.url,'http://localhost');
   if (url.pathname === '/') {response.writeHead(200,{'content-type':'text/html; charset=utf-8'});response.end(html);return;}
+  if (url.pathname === '/app-icon.png' || url.pathname === '/favicon.ico') {response.writeHead(200,{'content-type':url.pathname === '/app-icon.png'?'image/png':'image/x-icon'});response.end(await fs.readFile(new URL('../assets/'+(url.pathname === '/app-icon.png'?'recall-icon.png':'recall-tray.ico'),import.meta.url)));return;}
   if (url.pathname === '/cache') {response.writeHead(200,{'content-type':'image/svg+xml'});response.end('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><rect width="240" height="240" fill="#e1f3ed"/><circle cx="120" cy="105" r="55" fill="#08796c"/><text x="120" y="200" text-anchor="middle" fill="#172d32" font-size="20">MEDIA TEST</text></svg>');return;}
   if (fail) {response.writeHead(503);response.end();return;}
   let payload;

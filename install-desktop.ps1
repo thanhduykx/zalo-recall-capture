@@ -13,6 +13,7 @@ function Write-DesktopShortcut([string]$destination,[bool]$background) {
   $shortcut.Arguments="-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $here 'start-desktop.ps1')`"" + $(if($background){' -NoWindow'}else{''})
   $shortcut.WorkingDirectory=$here
   $shortcut.Description='Zalo Recall - local archive and background capture'
+  $shortcut.IconLocation=(Join-Path $here 'assets\recall-tray.ico') + ',0'
   $shortcut.WindowStyle=7
   $shortcut.Save()
 }
