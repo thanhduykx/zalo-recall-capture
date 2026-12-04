@@ -22,3 +22,14 @@ test('pagination ignores negatives, fractions and infinity and caps excessive li
   assert.equal(boundedInteger('999999',120,500),500);
   assert.equal(boundedInteger('0',0,500),0);
 });
+test('update POST accepts only the explicit route with local Origin and JSON content type',async()=>{
+  const server=http.createServer(protectLocalHandler(async(req,res)=>res.end('ok'),{postPaths:['/api/update/check']}));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const port=server.address().port;
+  const send=headers=>new Promise((resolve,reject)=>{const req=http.request({host:'127.0.0.1',port,path:'/api/update/check',method:'POST',headers},res=>{res.resume();res.on('end',()=>resolve(res.statusCode));});req.on('error',reject);req.end('{}');});
+  try{
+    assert.equal(await send({'Content-Type':'application/json'}),403);
+    assert.equal(await send({Origin:`http://127.0.0.1:${port}`,'Content-Type':'text/plain'}),403);
+    assert.equal(await send({Origin:'https://foreign.example','Content-Type':'application/json'}),403);
+    assert.equal(await send({Origin:`http://127.0.0.1:${port}`,'Content-Type':'application/json'}),200);
+  }finally{await new Promise(resolve=>server.close(resolve));}
+});

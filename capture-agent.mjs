@@ -21,6 +21,8 @@ import { resolveRecallOriginal, unseenRecallIds } from './recall-originals.mjs';
 import { mediaCandidates, mediaView, storedMediaExtension, trustedMediaUrl } from './message-media.mjs';
 import { timestampMs, sentTime, recallTimeline, newestFirst } from './message-time.mjs';
 import {protectLocalHandler,boundedInteger,streamLocalFile} from './local-http.mjs';
+import {randomBytes} from 'node:crypto';
+import {inspectUpdate,readUpdateState,writeUpdateState,launchUpdateWorker,UpdateError} from './app-update.mjs';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 // Port resolution: env var wins, then the port published by start/autostart.ps1, then 9222.
@@ -459,7 +461,38 @@ function extractText(o) {
   return f.content || f.body || f.message || f.title || null;
 }
 
+const updateToken=randomBytes(32).toString('hex');
+let updateOperation=false;
 const server = http.createServer(protectLocalHandler(async (req, res) => {
+  if(req.url==='/api/update/status') {
+    res.writeHead(200,{'content-type':'application/json'});
+    res.end(JSON.stringify({...await readUpdateState(__dir),token:updateToken}));return;
+  }
+  if(['/api/update/check','/api/update/apply'].includes(req.url)) {
+    if(req.method!=='POST'){res.writeHead(405);res.end('POST required');return;}
+    if(req.headers['x-zcap-update-token']!==updateToken){res.writeHead(403);res.end('Invalid request token');return;}
+    let body='';for await(const chunk of req){body+=chunk;if(body.length>4096){res.writeHead(413);res.end('Request too large');return;}}
+    const input=JSON.parse(body||'{}');
+    if(updateOperation){res.writeHead(409);res.end(JSON.stringify({error:'Đang có thao tác cập nhật. Vui lòng đợi.'}));return;}
+    updateOperation=true;
+    try {
+      const existing=await readUpdateState(__dir);
+      if(['installing','restarting'].includes(existing.phase)&&Date.now()-existing.at<600000)throw new UpdateError('Đang cập nhật, vui lòng đợi.');
+      if(TRANSPORT!=='pipe'||!fs.existsSync(path.join(DATA_DIR,'desktop-settings.json')))throw new UpdateError('Cập nhật trong app cần cấu hình cửa sổ Desktop và kết nối ứng dụng. Xem hướng dẫn cài shortcut trước.');
+      if(req.url==='/api/update/check') {
+        const result=await inspectUpdate(__dir,{fetch:true});res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(result));
+      }else{
+        const result=await inspectUpdate(__dir);
+        if(!result.available||input.target!==result.target)throw new UpdateError('Hãy kiểm tra bản mới trước khi cập nhật.');
+        await writeUpdateState(__dir,{phase:'installing',message:'Đang chuẩn bị cập nhật…',target:result.latest});
+        const worker=launchUpdateWorker(__dir,result.target,VIEWER_PORT);
+        worker.once('error',()=>{writeUpdateState(__dir,{phase:'error',message:'Không khởi động được trình cập nhật.'}).catch(()=>{});});
+        res.writeHead(202,{'content-type':'application/json'});res.end(JSON.stringify({started:true}));
+      }
+    }catch(error){res.writeHead(409,{'content-type':'application/json'});res.end(JSON.stringify({error:error instanceof UpdateError?error.message:'Không kiểm tra được bản mới. Nếu tải ZIP, hãy cập nhật thủ công hoặc clone bằng Git.'}));}
+    finally{updateOperation=false;}
+    return;
+  }
   if (req.url === "/" || req.url.startsWith("/index")) {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     res.end(VIEWER_HTML);
@@ -524,7 +557,7 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
   } else {
     res.writeHead(404); res.end("not found");
   }
-}));
+},{postPaths:['/api/update/check','/api/update/apply']}));
 
 const VIEWER_HTML = fs.readFileSync(path.join(__dir, "viewer.html"), "utf8");
 
