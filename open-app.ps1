@@ -11,4 +11,4 @@ $edge = $candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } 
 if (-not $edge) { throw 'Can Microsoft Edge de mo cua so app. Van co the dung dashboard localhost trong trinh duyet.' }
 if ($CheckOnly) { Write-Output "App runtime ready: $edge"; return }
 $profile = Join-Path $here 'data\desktop-profile'
-Start-Process -FilePath $edge -ArgumentList "--app=http://127.0.0.1:$ViewerPort --user-data-dir=`"$profile`" --no-first-run" 
+Start-Process -FilePath $edge -ArgumentList "--app=http://127.0.0.1:$ViewerPort --user-data-dir=`"$profile`" --no-first-run"
