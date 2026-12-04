@@ -27,6 +27,12 @@ class ProjectCaTests(unittest.TestCase):
 
 
 class MitmWireTests(unittest.TestCase):
+    def test_missing_send_time_is_not_replaced_with_observation_time(self):
+        message={'msgId':'123','uidFrom':'7','idTo':'0','msgType':'webchat','content':'fixture'}
+        self.assertIsNone(project_messages({'data':{'msgs':[message]}})[0]['data']['ts'])
+        message['ts']='1796399200'
+        self.assertEqual(project_messages({'data':{'msgs':[message]}})[0]['data']['ts'],1796399200000)
+
     def test_media_only_photo_is_exported_without_including_arbitrary_fields(self):
         records=project_messages({'data':{'msgs':[{'msgId':'123','uidFrom':'7','idTo':'0','msgType':'chat.photo','content':{'oriUrl':'https://photo.zdn.vn/fixture.jxl','authToken':'secret-fixture'}}]}})
         self.assertEqual(records[0]['data']['content'],'')

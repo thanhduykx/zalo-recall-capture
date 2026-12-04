@@ -133,13 +133,15 @@ def project_messages(payload) -> list[dict]:
             kind = message.get("msgType", "webchat")
             if not isinstance(kind, (str, int)) or any(word in str(kind).lower() for word in ("signal", "e2ee", "pcloud")):
                 continue
-            timestamp = message.get("ts", observed_at)
+            timestamp = message.get("ts")
             try:
                 timestamp = int(timestamp)
-                if not 0 <= timestamp <= 4102444800000:
-                    timestamp = observed_at
+                if timestamp < 100000000000:
+                    timestamp *= 1000
+                if not 946684800000 <= timestamp < 4102444800000:
+                    timestamp = None
             except (TypeError, ValueError):
-                timestamp = observed_at
+                timestamp = None
             name = message.get("dName")
             records.append({"kind": "msg", "at": observed_at, "data": {
                 "msgId": msg_id, "fromUid": sender, "toUid": recipient or "0",

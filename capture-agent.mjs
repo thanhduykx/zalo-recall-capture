@@ -19,6 +19,7 @@ import { CdpPipe } from './cdp-pipe.mjs';
 import { MitmTransport } from './mitm-transport.mjs';
 import { resolveRecallOriginal, unseenRecallIds } from './recall-originals.mjs';
 import { mediaCandidates, mediaView, storedMediaExtension, trustedMediaUrl } from './message-media.mjs';
+import { timestampMs, sentTime, recallTimeline, newestFirst } from './message-time.mjs';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 // Port resolution: env var wins, then the port published by start/autostart.ps1, then 9222.
@@ -244,7 +245,7 @@ function onRecall(rec) {
     return m && (!isEmptyContent(extractText(m)) || (m.msgType !== 20 && mediaView(m).media)) ? { msgId: id, fromUid: m.fromUid, toUid: m.toUid, msgType: m.msgType, ts: m.ts, dName: m.dName, content: m.content, full: m.full, media:m.media, mediaLocal:m.mediaLocal }
              : { msgId: id, missing: true };
   });
-  const entry = { at: rec._at || Date.now(), type: rec.type, conversationId: rec.conversationId, msgIds, originals, rawAction: rec.action };
+  const entry = { at: rec._at || Date.now(), sentAt:timestampMs(rec.sentAt), type: rec.type, conversationId: rec.conversationId, msgIds, originals, rawAction: rec.action };
   recalls.push(entry);
   msgIds.forEach((id) => recalledIds.add(id));
   recallStream.write(JSON.stringify(entry) + "\n");
@@ -399,16 +400,17 @@ async function attachLoop() {
 // ---------- viewer server ---------------------------------------------------
 function recalledView() {
   // newest first; join each recalled id with its captured original
-  return recalls.slice().reverse().map((r) => ({
-    at: r.at, type: r.type, conversationId: r.conversationId,
+  const events = recalls.map((r) => ({
+    at: timestampMs(r.at), sentAt:timestampMs(r.sentAt), type: r.type, conversationId: r.conversationId,
     convName: r.convName,
     items: r.originals.map(o => resolveRecallOriginal(o, messages, candidate => !isEmptyContent(extractText(candidate)) || (candidate.msgType !== 20 && !!mediaView(candidate).media))).map((o) => ({
-      msgId: o.msgId, from: o.fromUid, fromName: nameOf(o.fromUid) || o.dName || r.convName, to: o.toUid, msgType: o.msgType, ts: o.ts, dName: o.dName,
+      msgId: o.msgId, from: o.fromUid, fromName: nameOf(o.fromUid) || o.dName || r.convName, to: o.toUid, msgType: o.msgType, ts: sentTime(o), dName: o.dName,
       recovered: !o.missing, source: o.source,
       text: extractText(o),
       ...mediaView(messages.get(String(o.msgId)) || o),
     })),
   }));
+  return newestFirst(events.map(event=>({...event,...recallTimeline(event)})),event=>event.timelineAt);
 }
 
 function textOfMsg(m) {
@@ -426,10 +428,9 @@ function searchArchive(q, limit) {
     const hasMedia = !!mediaView(m).media;
     if (!text && !hasMedia) continue;
     if (needle && !(text.toLowerCase().includes(needle) || (nameOf(m.fromUid) || "").toLowerCase().includes(needle))) continue;
-    out.push({ msgId: m.msgId, fromName: nameOf(m.fromUid), fromUid: m.fromUid, conversationId: m.conversationId, ts: m.ts, text, recalled: recalledIds.has(String(m.msgId)), ...mediaView(m) });
+    out.push({ msgId: m.msgId, fromName: nameOf(m.fromUid), fromUid: m.fromUid, conversationId: m.conversationId, ts: sentTime(m), text, recalled: recalledIds.has(String(m.msgId)), ...mediaView(m) });
   }
-  out.sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
-  return out.slice(0, limit || 300);
+  return newestFirst(out,item=>item.ts).slice(0, limit || 300);
 }
 function buildSeed() {
   // {msgId: {content, dName, fromUid}} for messages that have real text content.
