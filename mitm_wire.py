@@ -121,9 +121,14 @@ def project_messages(payload) -> list[dict]:
             msg_id = identifier(message.get("msgId"))
             if not msg_id or not sender:
                 continue
+            media = {}
             if isinstance(content, dict):
-                content = next((content.get(key) for key in ("text", "title", "caption") if isinstance(content.get(key), str)), None)
-            if not isinstance(content, str) or not content.strip():
+                for key in ("oriUrl", "hdUrl", "normalUrl", "url", "stickerUrl", "thumbUrl", "thumb", "href"):
+                    value = content.get(key)
+                    if isinstance(value, str) and len(value) <= 8192 and value.startswith("https://"):
+                        media[key] = value
+                content = next((content.get(key) for key in ("text", "title", "caption") if isinstance(content.get(key), str)), "")
+            if not isinstance(content, str) or (not content.strip() and not media):
                 continue
             kind = message.get("msgType", "webchat")
             if not isinstance(kind, (str, int)) or any(word in str(kind).lower() for word in ("signal", "e2ee", "pcloud")):
@@ -141,4 +146,6 @@ def project_messages(payload) -> list[dict]:
                 "conversationId": conversation, "msgType": kind, "content": content[:4000],
                 "ts": timestamp, "dName": name[:256] if isinstance(name, str) else "",
             }})
+            if media:
+                records[-1]["data"]["media"] = media
     return records

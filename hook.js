@@ -24,6 +24,8 @@
   };
 
   const MAX_STR = 4000;
+  const renderedMedia = new Map();
+  const loadedMessages = new Map();
   function trim(o, d) {
     d = d || 0;
     if (o == null) return o;
@@ -54,7 +56,8 @@
     if (typeof c === "string") return c.trim() === "" || PLACEHOLDER.test(c);
     if (typeof c === "object") {
       // media (image/file/link) carries a URL even when title is empty -> not empty
-      for (const k of ["oriUrl", "normalUrl", "hdUrl", "thumbUrl", "href", "url"]) if (typeof c[k] === "string" && /^https?:/i.test(c[k])) return false;
+      for (const k of ["oriUrl", "normalUrl", "hdUrl", "thumbUrl", "thumb", "stickerUrl", "href", "url"]) if (typeof c[k] === "string" && /^https?:/i.test(c[k])) return false;
+      if (c.id != null && c.catId != null) return false;
       const s = c.title || c.text || c.caption || c.description || "";
       return (!s) || PLACEHOLDER.test(String(s));
     }
@@ -66,7 +69,10 @@
     const msg = m && m.message;
     if (!msg || typeof msg !== "object") return undefined;
     const u = {};
-    for (const k of ["oriUrl", "normalUrl", "hdUrl", "thumbUrl", "href", "url"]) {
+    const rendered = renderedMedia.get(String(m.msgId));
+    if (rendered) u.url = rendered;
+    for (const key of ['normal','thumbnail']) if (msg[key] && typeof msg[key].url === 'string' && /^https?:/i.test(msg[key].url)) u[key === 'normal' ? 'normalUrl' : 'thumbUrl'] = msg[key].url;
+    for (const k of ["oriUrl", "normalUrl", "hdUrl", "thumbUrl", "thumb", "stickerUrl", "href", "url"]) {
       if (typeof msg[k] === "string" && /^https?:/i.test(msg[k])) u[k] = msg[k];
     }
     return Object.keys(u).length ? u : undefined;
@@ -160,6 +166,8 @@
         const m = msgs[i];
         if (!m || m.msgId == null) continue;
         const id = String(m.msgId);
+        loadedMessages.set(id, { message:m, conversationId:convId });
+        if (loadedMessages.size > 4000) loadedMessages.delete(loadedMessages.keys().next().value);
         const c = contentOf(m);
         const empty = isEmpty(c) || m.msgType === MSG_UNDO;
         const cStr = asStr(c);
@@ -279,7 +287,41 @@
   }
 
   let enhTimer = null;
-  function scheduleEnhance() { if (!enhTimer) enhTimer = setTimeout(() => { enhTimer = null; try { enhance(); scanSidebar(); } catch (e) {} }, 120); }
+  function collectRenderedMedia() {
+    // Sticker messages often contain only id/category. Read the resolved asset
+    // from the mounted sticker component, without guessing a CDN URL or API.
+    for (const element of Array.from(document.querySelectorAll('[class*="sticker"]')).slice(0, 500)) {
+      const key = fiberKey(element);
+      let fiber = key && element[key];
+      for (let depth=0; fiber && depth<20; depth++, fiber=fiber.return) {
+        const sticker = fiber.memoizedProps && fiber.memoizedProps.sticker;
+        if (!sticker || sticker.id == null) continue;
+        const url = sticker.stickerGifUrl || sticker.stickerWebpUrl || sticker.stickerUrl;
+        if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) continue;
+        for (const [messageId, loaded] of loadedMessages) {
+          const content = contentOf(loaded.message);
+          if (!content || content.catId == null || String(content.id) !== String(sticker.id)) continue;
+          if (renderedMedia.get(messageId) === url) continue;
+          renderedMedia.set(messageId, url);
+          send('msg',pack(loaded.message,loaded.conversationId));
+        }
+        break;
+      }
+    }
+    for (const image of Array.from(document.querySelectorAll('img')).slice(0, 1000)) {
+      const url = image.currentSrc || image.src;
+      if (!/^https?:\/\//i.test(url || '')) continue;
+      const id = msgIdOfUndoSpan(image);
+      const loaded = id != null && loadedMessages.get(String(id));
+      const content = loaded && contentOf(loaded.message);
+      if (!loaded || !(loaded.message.msgType === 2 || (content && content.catId != null))) continue;
+      if (renderedMedia.get(String(id)) === url) continue;
+      renderedMedia.set(String(id),url);
+      if (renderedMedia.size > 4000) renderedMedia.delete(renderedMedia.keys().next().value);
+      send('msg', pack(loaded.message, loaded.conversationId));
+    }
+  }
+  function scheduleEnhance() { if (!enhTimer) enhTimer = setTimeout(() => { enhTimer = null; try { collectRenderedMedia(); enhance(); scanSidebar(); } catch (e) {} }, 120); }
   function startOverlay() {
     scheduleEnhance();
     const mo = new MutationObserver(() => scheduleEnhance());
@@ -296,7 +338,7 @@
       send("hook-status", "msg-store-not-found");
       return;
     }
-    const HOOK_VERSION = 6; // bump when hook.js changes so a re-inject re-scans/re-subscribes
+    const HOOK_VERSION = 7; // bump when hook.js changes so a re-inject re-scans/re-subscribes
     if (store.__zcapMsgHooked && store.__zcapVersion === HOOK_VERSION) return "already";
     store.__zcapMsgHooked = true;
     store.__zcapVersion = HOOK_VERSION;

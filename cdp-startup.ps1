@@ -48,7 +48,7 @@ function Start-ZaloPipeAgent {
   $env:ZCAP_VIEWER_PORT = "$ViewerPort"
   $agentPath = Join-Path $Repository 'capture-agent.mjs'
   if ($Background) {
-    $node = (Get-Command node -ErrorAction Stop).Source
+    $node = (Get-Command node -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
     Stop-ZcapAgent -Repository $Repository
     Start-Process -FilePath $node -ArgumentList "`"$agentPath`"" -WorkingDirectory $Repository -WindowStyle Hidden `
       -RedirectStandardOutput (Join-Path $Repository 'data/agent.log') -RedirectStandardError (Join-Path $Repository 'data/agent.err.log')

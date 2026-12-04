@@ -9,7 +9,8 @@ param(
   [ValidateRange(1,65535)][int]$CdpPort = 9222,
   [ValidateRange(1,65535)][int]$ViewerPort = 9333,
   [ValidateSet('Auto', 'Tcp', 'Pipe')][string]$Transport = 'Auto',
-  [string]$ZaloExe
+  [string]$ZaloExe,
+  [switch]$Background
 )
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -62,7 +63,7 @@ if ($ZaloExe) {
 Stop-ZcapAgent -Repository $here
 Write-Host "[*] Zalo: $exe" -ForegroundColor Cyan
 if ($Transport -eq 'Pipe' -or ($Transport -eq 'Auto' -and $preferPipe)) {
-  Start-ZaloPipeAgent -Executable $exe -Repository $here -ViewerPort $ViewerPort
+  Start-ZaloPipeAgent -Executable $exe -Repository $here -ViewerPort $ViewerPort -Background:$Background
   return
 }
 

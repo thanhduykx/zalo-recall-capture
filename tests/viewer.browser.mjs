@@ -100,6 +100,12 @@ try {
   await page.locator('#refresh').click();await page.waitForFunction(()=>document.querySelector('#status-text').textContent.includes('Proxy sẵn sàng'));
   assert((await page.locator('#status-text').textContent()).includes('Chưa nhận được tin'));
   pass('proxy readiness is distinct from message capture');
+  events.push({at:timestamp,type:'DIFF_RECALL',items:[{msgId:'31',fromName:'Sticker fixture',ts:timestamp,recovered:true,text:'',media:'/cache?f=fixture-sticker.webp',mediaKind:'sticker'},{msgId:'32',fromName:'Photo fixture',ts:timestamp,recovered:true,text:'',media:'media/photo.png',mediaKind:'image'}]});
+  await page.locator('[data-tab=recall]').click();
+  await page.waitForSelector('.message-media.sticker img');
+  assert.equal(await page.locator('.message-media img').count(),2);
+  assert.equal(await page.locator('.message-media.sticker img').getAttribute('src'),origin+'/cache?f=fixture-sticker.webp');
+  pass('images and stickers render inside recalled-message cards');
   await page.locator('[data-tab=media]').click();await page.waitForFunction(()=>document.querySelectorAll('.media-cell').length===2);
   await page.locator('#load-more').click();await page.waitForFunction(()=>document.querySelectorAll('.media-cell').length===3);
   assert.equal(await page.locator('#more').isVisible(),false);
