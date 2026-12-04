@@ -8,7 +8,17 @@ Ghi lại tin nhắn đã quan sát trong ứng dụng **Zalo PC** và giữ b�
 
 **Tin mã hóa đầu cuối và lịch sử:** đường CDP đọc kho tin sau xử lý của Zalo, dùng bộ giải mã của chính ứng dụng thay vì CA. Đã chạy bản sao riêng của Zalo Windows 26.11.20 qua pipe, hook hoạt động và nhận 13 bản ghi sau khi người dùng mở chat họ xác nhận có mã hóa đầu cuối. Chưa thử gửi/thu hồi trong chat mã hóa đó. Việc đọc được kho tin không được diễn giải thành giải mã độc lập giao thức E2EE.
 
-![Giao diện minh họa](assets/banner.jpg)
+![Dashboard mới với dữ liệu minh họa, không phải tin nhắn thật](assets/dashboard-light.png)
+
+## Dashboard mới
+
+- Điều hướng riêng cho tin thu hồi, kho tin nhắn và media; hỗ trợ màn hình nhỏ và sáng/tối.
+- Lọc tin **Có bản gốc / Thiếu bản gốc / Chỉ có preview**, tìm nhanh và sao chép nội dung.
+- Tách số bản ghi của phiên hiện tại khỏi tổng kho, không tính preview sidebar vào số bản gốc.
+- Phân biệt proxy sẵn sàng với đang nhận tin, hiển thị lỗi có nút thử lại và giữ dữ liệu đang xem khi yêu cầu lỗi.
+- Tìm kiếm chống phản hồi cũ ghi đè kết quả mới, media có nút xem thêm, điều khiển dùng được bằng bàn phím.
+
+Mở dashboard tại `http://localhost:9333` sau khi chạy launcher. Giao diện không tự thêm CA hay đổi chế độ kết nối.
 
 ## Bản sửa 1.1.0
 
@@ -347,6 +357,15 @@ node .\tests\live-smoke.mjs
 
 Kiểm tra live chỉ in trạng thái, phiên bản và số lượng. Với pipe, nó yêu cầu có bản ghi nhận trong phiên hiện tại, không lấy số tin cũ trên đĩa làm bằng chứng. Để xác minh thu hồi thật, làm đầy đủ các bước gửi/thu hồi ở phần 2.
 
+Kiểm tra UI dành cho người phát triển (cần Microsoft Edge; chỉ dùng dữ liệu giả, không kết nối Zalo):
+
+```powershell
+npm install --no-save --package-lock=false playwright@1.65.2
+npm run test:ui
+```
+
+Playwright chỉ phục vụ kiểm thử, không cần cài để chạy công cụ. Có thể đặt `ZCAP_PLAYWRIGHT_MODULE` tới file `playwright/index.mjs` trong môi trường kiểm thử riêng.
+
 ## 8. Dữ liệu và giới hạn
 
 ### Tin đã thu hồi trước khi bật công cụ
@@ -376,6 +395,7 @@ Nếu chỉ còn dòng “Tin nhắn đã được thu hồi”, dashboard báo 
 - `cdp-pipe.mjs`: CDP qua pipe, định tuyến lệnh và sự kiện theo session.
 - `prepare-runtime-copy.mjs`, `runtime-copy.mjs`: kiểm tra và tạo bản sao PC thử nghiệm, chỉ khi chọn `--create`.
 - `capture-agent.mjs`: thu thập, lưu kho, tải media và phục vụ dashboard.
+- `viewer.html`: giao diện dashboard cục bộ, không dùng CDN hay thư viện giao diện bên ngoài.
 - `recall-originals.mjs`: đối chiếu bản gốc cùng ID và loại sự kiện thu hồi trùng.
 - `hook.js`: quan sát kho tin nhắn và hiển thị overlay trong Zalo PC.
 - `tests/`: fixture, kiểm tra hồi quy và kiểm tra live.

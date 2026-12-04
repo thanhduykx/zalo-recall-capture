@@ -1,0 +1,125 @@
+// Synthetic UI fixtures only. Never connects to Zalo or reads the personal archive.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import vm from 'node:vm';
+
+const { chromium } = await import(process.env.ZCAP_PLAYWRIGHT_MODULE ? pathToFileURL(path.resolve(process.env.ZCAP_PLAYWRIGHT_MODULE)).href : 'playwright');
+const html = await fs.readFile(new URL('../viewer.html', import.meta.url), 'utf8');
+for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(script);
+const timestamp = 1796342400000;
+const attack = '<img src=x onerror="window.fixtureInjected=true">';
+const events = [
+  {at:timestamp,type:'DIFF_RECALL',items:[{msgId:'11',fromName:'Minh An · Dữ liệu thử',ts:timestamp,text:'Nội dung đã lưu trước khi thu hồi. '+attack,recovered:true}]},
+  {at:timestamp,type:'HISTORY_RECALL',items:[{msgId:'12',fromName:'Gia Linh · Dữ liệu thử',ts:timestamp,recovered:false}]},
+  {at:timestamp,type:'SIDEBAR_RECALL',items:[{fromName:'Hội thoại thử nghiệm',ts:timestamp,text:'Một phần nội dung xem trước…',source:'sidebar',recovered:true}]},
+];
+let fail = false;
+let connection = {transport:'pipe',state:'connected',capturedThisRun:12,hookInstalled:true,zaloVersion:'26.11.20'};
+const server = http.createServer(async (request,response) => {
+  const url = new URL(request.url,'http://localhost');
+  if (url.pathname === '/') {response.writeHead(200,{'content-type':'text/html; charset=utf-8'});response.end(html);return;}
+  if (url.pathname === '/cache') {response.writeHead(200,{'content-type':'image/svg+xml'});response.end('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><rect width="240" height="240" fill="#e1f3ed"/><circle cx="120" cy="105" r="55" fill="#08796c"/><text x="120" y="200" text-anchor="middle" fill="#172d32" font-size="20">MEDIA TEST</text></svg>');return;}
+  if (fail) {response.writeHead(503);response.end();return;}
+  let payload;
+  if (url.pathname === '/api/stats') payload = {messages:128,recalls:3,connection};
+  else if (url.pathname === '/api/recalled') payload = {stats:{messages:128,recalls:3},recalls:events};
+  else if (url.pathname === '/api/search') {
+    const query = url.searchParams.get('q') || '';
+    if (query === 'slow') await new Promise(resolve => setTimeout(resolve,350));
+    payload = {stats:{messages:128,people:3},results:[{msgId:'21',fromUid:'0',fromName:'Bạn · Dữ liệu thử',ts:timestamp,text:query || 'Bản ghi dùng để kiểm thử giao diện',media:'javascript:window.fixtureInjected=true'}]};
+  } else if (url.pathname === '/api/media-cache') {
+    const fixtures = [{f:'fixture "one".png',ext:'png',kind:'image',size:15000},{f:'fixture-video.mp4',ext:'mp4',kind:'video',size:2000000},{f:'fixture-two.png',ext:'png',kind:'image',size:12000}];
+    const offset = Number(url.searchParams.get('offset') || 0);
+    payload = {total:3,items:fixtures.slice(offset,offset+2)};
+  } else {response.writeHead(404);response.end();return;}
+  response.writeHead(200,{'content-type':'application/json'});response.end(JSON.stringify(payload));
+});
+await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+const origin = `http://127.0.0.1:${server.address().port}`;
+let browser;
+let passed = 0;
+function pass(label) {passed++;console.log('PASS: '+label);}
+try {
+  browser = await chromium.launch({channel:'msedge',headless:true});
+  const context = await browser.newContext({viewport:{width:1440,height:1000},permissions:['clipboard-read','clipboard-write'],colorScheme:'light'});
+  const page = await context.newPage();
+  const errors = [];page.on('pageerror',error=>errors.push(error.message));
+  await page.goto(origin);
+  await page.waitForFunction(() => document.querySelectorAll('.card').length === 3);
+  await page.locator('#auto').uncheck();
+  fail=true;
+  const unavailablePage=await context.newPage();
+  await unavailablePage.goto(origin);
+  await unavailablePage.locator('#error').waitFor({state:'visible'});
+  assert.equal(await unavailablePage.locator('#list h3').textContent(),'Chưa mở được kho dữ liệu');
+  await unavailablePage.close();fail=false;
+  pass('initial agent failure has a useful error state instead of an endless loader');
+  assert.equal(await page.locator('#stat-recovered').textContent(),'1');
+  assert.equal(await page.locator('#list img').count(),0);
+  assert.equal(await page.evaluate(()=>window.fixtureInjected),undefined);
+  pass('separates originals, missing items and previews; escapes captured HTML');
+  events[0].items[0].text = 'Mình đã nhận được tài liệu. Hẹn bạn lúc 9 giờ sáng mai nhé.';
+  for(const [filter,expected] of [['recovered','Có bản gốc'],['missing','Thiếu bản gốc'],['preview','Preview sidebar']]) {
+    await page.locator('#recall-filter').selectOption(filter);
+    assert.equal(await page.locator('.card').count(),1);
+    assert((await page.locator('.card').innerText()).includes(expected));
+  }
+  pass('all recall status filters');
+  await page.locator('#recall-filter').selectOption('all');
+  await page.locator('#query').fill('Minh An');
+  assert.equal(await page.locator('.card').count(),1);
+  await page.locator('[data-copy]').click();
+  assert((await page.evaluate(()=>navigator.clipboard.readText())).includes('Nội dung đã lưu'));
+  await page.locator('#clear').click();
+  assert.equal(await page.locator('.card').count(),3);
+  pass('search, clear and copy');
+  await page.locator('#theme').click();
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+  await page.reload();await page.waitForFunction(()=>document.querySelectorAll('.card').length===3);
+  await page.waitForFunction(()=>document.querySelector('#list').getAttribute('aria-busy')==='false');
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+  await page.locator('#auto').uncheck();
+  pass('dark theme persists after reload');
+  if(process.env.ZCAP_UI_SCREENSHOTS) {await fs.mkdir(process.env.ZCAP_UI_SCREENSHOTS,{recursive:true}); await page.screenshot({path:path.join(process.env.ZCAP_UI_SCREENSHOTS,'zalo-recall-dark-demo.png'),fullPage:true});}
+  await page.locator('[data-tab=archive]').click();await page.waitForSelector('.card');
+  assert.equal(await page.locator('.card a').count(),0);
+  await page.locator('#query').fill('slow');await page.locator('#query').press('Enter');
+  await page.locator('#query').fill('latest');await page.locator('#query').press('Enter');
+  await page.waitForFunction(()=>document.querySelector('.message')?.textContent==='latest');
+  await page.waitForTimeout(450);
+  assert.equal(await page.locator('.message').textContent(),'latest');
+  pass('unsafe media URL rejected; older search cannot overwrite new search');
+  fail=true;await page.locator('#refresh').click();await page.locator('#error').waitFor({state:'visible'});
+  assert((await page.locator('#status-text').innerText()).includes('Không nhận được'));
+  fail=false;await page.locator('#retry').click();await page.locator('#error').waitFor({state:'hidden'});
+  pass('visible request errors and successful retry');
+  connection={transport:'mitm',state:'connected',capturedThisRun:0,httpsResponses:24,decodedFrames:0};
+  await page.locator('#refresh').click();await page.waitForFunction(()=>document.querySelector('#status-text').textContent.includes('Proxy sẵn sàng'));
+  assert((await page.locator('#status-text').textContent()).includes('Chưa nhận được tin'));
+  pass('proxy readiness is distinct from message capture');
+  await page.locator('[data-tab=media]').click();await page.waitForFunction(()=>document.querySelectorAll('.media-cell').length===2);
+  await page.locator('#load-more').click();await page.waitForFunction(()=>document.querySelectorAll('.media-cell').length===3);
+  assert.equal(await page.locator('#more').isVisible(),false);
+  pass('media browsing and load more');
+  await page.locator('[data-tab=recall]').click();await page.waitForSelector('.card');
+  await page.waitForFunction(()=>document.querySelector('#list').getAttribute('aria-busy')==='false');
+  await page.locator('#theme').click();
+  for(const width of [320,375,768,1440]) {
+    await page.setViewportSize({width,height:1000});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),`Horizontal overflow at ${width}px`);
+  }
+  pass('no horizontal overflow at 320, 375, 768 and 1440 pixels');
+  await page.setViewportSize({width:1440,height:1000});
+  if(process.env.ZCAP_UI_SCREENSHOTS) await page.screenshot({path:path.join(process.env.ZCAP_UI_SCREENSHOTS,'zalo-recall-light-demo.png'),fullPage:true});
+  await page.setViewportSize({width:375,height:900});
+  if(process.env.ZCAP_UI_SCREENSHOTS) await page.screenshot({path:path.join(process.env.ZCAP_UI_SCREENSHOTS,'zalo-recall-mobile-demo.png'),fullPage:true});
+  await page.keyboard.press('Tab');
+  assert(await page.evaluate(()=>document.activeElement!==document.body));
+  assert.deepEqual(errors,[]);
+  pass('keyboard focus and no browser script errors');
+  await context.close();
+  console.log(`${passed} browser checks passed (synthetic fixtures).`);
+} finally {await browser?.close();await new Promise(resolve=>server.close(resolve));}
