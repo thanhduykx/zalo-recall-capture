@@ -97,9 +97,10 @@ function empty(title, description, action) {return '<div class="empty"><div clas
 function card(item, event, index, archive) {
   const state = archive ? (item.recalled ? 'recovered' : 'saved') : rowState(item); const name = item.fromName || item.from || item.fromUid || 'Chưa rõ người gửi';
   const badge = state === 'recovered' ? 'Bản gốc' : state === 'preview' ? 'Xem trước' : state === 'missing' ? 'Thiếu bản gốc' : 'Đã lưu';
-  const hasText = typeof item.text === 'string' && item.text.length > 0; const copy = state !== 'missing' && hasText ? '<button type="button" class="copy" data-copy="'+index+'">Sao chép</button>' : '';
-  const body = state === 'missing' ? '<p class="missing-text">Chưa có bản gốc trong kho.</p>' : '<div class="message">'+escapeHtml(item.text || (item.media ? '' : '[Nội dung không phải văn bản]'))+'</div>';
-  const origin = state === 'preview' ? 'Chỉ là phần xem trước, có thể bị cắt ngắn hoặc trùng tin.' : event?.type === 'HISTORY_RECALL' ? 'Thu hồi được quan sát khi tải lịch sử' : item.source === 'archive-late' ? 'Đã đối chiếu lại từ kho lưu trữ' : archive ? (item.recalled ? 'Tin này có sự kiện thu hồi' : 'Bản ghi trong kho lưu trữ') : 'Đối chiếu bằng ID tin nhắn';
+  const text = displayText(item);
+  const hasText = text.length > 0; const copy = state !== 'missing' && hasText ? '<button type="button" class="copy" data-copy="'+index+'">Sao chép</button>' : '';
+  const body = state === 'missing' ? '<p class="missing-text">Chưa có bản gốc trong kho.</p>' : hasText ? '<div class="message">'+escapeHtml(text)+'</div>' : '';
+  const origin = state === 'preview' ? 'Chỉ là phần xem trước, có thể bị cắt ngắn hoặc trùng tin.' : event?.type === 'HISTORY_RECALL' ? 'Thu hồi được quan sát khi tải lịch sử' : item.source === 'archive-late' ? 'Đã đối chiếu lại từ kho lưu trữ' : archive ? (item.recalled ? 'Tin này có sự kiện thu hồi' : 'Bản ghi trong kho lưu trữ') : 'Bản gốc đã lưu';
   const media = safeMediaUrl(item.media);
   const key = event ? recallKey(item,event) : '';
   const unread = !!event && !seenRecalls.has(key);
@@ -107,6 +108,12 @@ function card(item, event, index, archive) {
   return `<article class="card ${state === 'missing' ? 'missing-card ' : ''}${unread ? 'unread-card' : ''}" ${key ? 'data-recall-key="'+escapeHtml(key)+'"' : ''}>
     <div class="card-top"><div class="sender"><span class="avatar" aria-hidden="true">${escapeHtml(Array.from(String(name))[0] || '?')}</span><div><strong>${escapeHtml(name)}</strong><div class="time">${escapeHtml(formatDate(item.ts || event?.at))}</div></div></div><div class="card-badges">${readButton}<span class="badge ${state === 'recovered' ? 'good' : state === 'missing' ? 'warn' : 'preview'}">${badge}</span></div></div>
     ${body}${renderMessageMedia(item,media)}<div class="card-bottom"><span title="${escapeHtml(origin)}">${state === 'preview' ? 'Bản xem trước có thể bị cắt ngắn.' : ''}</span>${copy}</div></article>`;
+}
+function displayText(item) {
+  const text = typeof item.text === 'string' ? item.text : '';
+  if (!['sticker','image','video'].includes(item.mediaKind)) return text;
+  try {const metadata = JSON.parse(text); if(metadata && typeof metadata === 'object') return ['text','caption','title'].map(key => metadata[key]).find(value => typeof value === 'string' && value.trim()) || '';} catch {}
+  return text;
 }
 function renderMessageMedia(item, source) {
   if (!source) return item.mediaKind === 'sticker' ? '<p class="media-unavailable">Sticker chưa có tệp ảnh trong kho. Mở lại tin trên Zalo để công cụ ghi nhận.</p>' : '';
@@ -118,7 +125,7 @@ function renderRecall() {
   const query = queries.recall.toLocaleLowerCase('vi'); const filter = $('recall-filter').value;
   const rows = recallRows.filter(({item}) => (filter === 'all' || rowState(item) === filter) && (!query || [item.text,item.fromName,item.from].some(value => String(value || '').toLocaleLowerCase('vi').includes(query))));
   updateUnread();
-  $('result-count').textContent = number(rows.length)+' / '+number(recallRows.length)+' mục thu hồi'; copyTexts = rows.map(({item}) => item.text || '');
+  $('result-count').textContent = number(rows.length)+' / '+number(recallRows.length)+' mục thu hồi'; copyTexts = rows.map(({item}) => displayText(item));
   $('list').innerHTML = rows.length ? '<div class="cards">'+rows.map(({item,event},index) => card(item,event,index,false)).join('')+'</div>' : recallRows.length ? empty('Không có mục phù hợp','Thử thay đổi từ khóa hoặc bộ lọc trạng thái.',false) : empty('Chưa ghi nhận tin thu hồi','Mở chat trên Zalo PC. Công cụ cần quan sát bản gốc hoặc tìm thấy bản gốc trong kho để đối chiếu.',true);
 }
 function renderMedia() {
@@ -134,7 +141,7 @@ async function load(options = {}) {
     showConnection(stats); $('error').hidden = true;
     if(unreadPayload) {recallRows = unreadPayload.recalls.flatMap(event => event.items.map(item => ({item,event}))); updateUnread();}
     if(selected === 'recall') {recallRows = payload.recalls.flatMap(event => event.items.map(item => ({item,event}))); renderRecall();}
-    else if(selected === 'archive') {copyTexts = payload.results.map(item => item.text || ''); $('result-count').textContent = number(payload.results.length)+' kết quả'+(payload.results.length === 400 ? ' · Tối đa 400, hãy thu hẹp từ khóa' : ''); $('list').innerHTML = payload.results.length ? '<div class="cards">'+payload.results.map((item,index) => card(item,null,index,true)).join('')+'</div>' : empty('Không tìm thấy tin nhắn','Thử từ khóa khác hoặc mở chat trên Zalo PC để công cụ ghi nhận thêm dữ liệu.',false);}
+    else if(selected === 'archive') {copyTexts = payload.results.map(item => displayText(item)); $('result-count').textContent = number(payload.results.length)+' kết quả'+(payload.results.length === 400 ? ' · Tối đa 400, hãy thu hẹp từ khóa' : ''); $('list').innerHTML = payload.results.length ? '<div class="cards">'+payload.results.map((item,index) => card(item,null,index,true)).join('')+'</div>' : empty('Không tìm thấy tin nhắn','Thử từ khóa khác hoặc mở chat trên Zalo PC để công cụ ghi nhận thêm dữ liệu.',false);}
     else {mediaItems = options.more ? mediaItems.concat(payload.items) : payload.items; mediaTotal = payload.total; renderMedia();}
     $('updated').textContent = 'Cập nhật '+new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
   } catch(error) {if(current !== sequence) return; $('error-text').textContent = signal.aborted ? 'Phản hồi quá chậm. Kiểm tra agent rồi thử lại.' : 'Không tải được dữ liệu. Kiểm tra agent và kết nối localhost.'; $('error').hidden = false; $('connection').dataset.state = 'error'; $('status-text').textContent = 'Không nhận được phản hồi từ agent'; $('connection-description').textContent = 'Dữ liệu đang hiển thị có thể đã cũ. Chưa có xác nhận kết nối mới.'; $('result-count').textContent = 'Chưa cập nhật được dữ liệu'; if(!$('list').querySelector('.card, .media-cell')) $('list').innerHTML = empty('Chưa mở được kho dữ liệu','Kiểm tra cửa sổ agent rồi chọn Thử lại. Dữ liệu đã lưu trên đĩa không bị xóa.',false);}
