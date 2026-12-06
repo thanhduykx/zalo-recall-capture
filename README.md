@@ -47,12 +47,16 @@ Thay đường dẫn bằng EXE phù hợp trên máy của bạn. Nếu đang d
 ## Dùng dashboard
 
 - **Tin thu hồi:** xem bản gốc đã lưu; badge đỏ **Mới** là mục chưa xem. Nút **✓ Đã đọc tất cả** luôn nằm cạnh bộ lọc, đánh dấu toàn bộ mục đã nạp kể cả mục ngoài bộ lọc. Không cần bấm từng tin; nút bị vô hiệu hóa khi tất cả đã đọc.
-- **Kho tin nhắn:** tìm theo nội dung/người gửi; ảnh và sticker hiện trực tiếp nếu đã có tệp.
+- **Kho tin nhắn:** tìm theo nội dung, người gửi, tên nhóm hoặc mã hội thoại; ảnh và sticker hiện trực tiếp nếu đã có tệp.
 - Khi Zalo đã tải và công cụ lưu được ảnh/sticker trước lúc thu hồi, bản xem lại cũng hiển thị media ngay trong bong bóng tin thu hồi ở Zalo PC. Nếu tệp không còn hoặc nguồn không tải được, dashboard vẫn là nơi xem bản đã lưu (nếu có).
-- **Ảnh & media:** xem cache còn trên máy, lọc loại tệp và tải thêm.
+- **Ảnh & media:** xem ảnh, sticker, video, âm thanh và file đã ghi nhận kèm hội thoại, người gửi, ngày giờ; đồng thời xem cache còn trên máy. Cache chưa ghép được tin nhắn ghi rõ **Chưa xác định hội thoại**.
+- Tên hội thoại được lấy từ kho/side bar của Zalo; tin nhóm từ socket giữ cờ nhóm. Khi chưa có tên, hiển thị mã hội thoại thay vì đoán tên nhóm từ người gửi.
+- Mở **Lọc ngày giờ, hội thoại & bố cục** để lọc từ/đến ngày giờ Việt Nam (bao gồm hai mốc), hội thoại, loại nội dung, giờ gửi/ghi nhận thu hồi; xếp mới/cũ trước, xem danh sách/lưới/thu gọn và gom theo ngày/hội thoại. Tệp cache chưa ghép tin dùng giờ sửa tệp. Tin không rõ giờ không được đưa vào khoảng ngày giờ.
+- File được tải về `data/media` khi ghi nhận URL đính kèm hợp lệ, tối đa 128 MiB/tệp, ba lượt tải đồng thời; thử URL dự phòng khi URL đầu lỗi. Bản cục bộ được giữ khi có bản ghi thu hồi và sau khi mở lại app. Nhãn **Đã lưu trên máy** xác nhận đã có bản cục bộ; link gốc có thể hết hạn. Không khôi phục được file chưa lưu mà nguồn đã bị xóa/hết hạn.
+- Link trong tin được lưu và có thể bấm mở sau thu hồi; không sao lưu nội dung trang web đích.
 - Bản xem trước ở sidebar được ghi rõ, có thể bị cắt ngắn hoặc trùng tin. Không tính nó là bản gốc đầy đủ.
 - Trạng thái đã xem lưu riêng theo trình duyệt/profile app; không đồng bộ giữa profile hoặc `localhost` và `127.0.0.1`.
-- Giờ Việt Nam UTC+7. Kho tin xếp theo giờ gửi; thu hồi theo giờ công cụ ghi nhận. Tin lịch sử thiếu giờ nằm cuối, không lấy giờ tải lại để thay thế.
+- Giờ Việt Nam UTC+7. Mặc định bộ lọc/xếp thứ tự dùng giờ gửi; có thể chọn giờ công cụ ghi nhận thu hồi. Tin lịch sử thiếu giờ nằm cuối, không lấy giờ tải lại để thay thế.
 
 ## Dữ liệu và quyền truy cập
 

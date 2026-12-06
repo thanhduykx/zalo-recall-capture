@@ -12,7 +12,7 @@ for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.
 const timestamp = 1796342400000;
 const attack = '<img src=x onerror="window.fixtureInjected=true">';
 const events = [
-  {at:timestamp,type:'DIFF_RECALL',items:[{msgId:'11',fromName:'Minh An · Dữ liệu thử',ts:timestamp-3600000,text:'Nội dung đã lưu trước khi thu hồi. '+attack,recovered:true}]},
+  {at:timestamp,type:'DIFF_RECALL',items:[{msgId:'11',conversationId:'group-4',convName:'Lớp SE · Dữ liệu thử',isGroup:true,links:['https://example.org/document'],fromName:'Minh An · Dữ liệu thử',ts:timestamp-3600000,text:'Nội dung đã lưu trước khi thu hồi. '+attack,recovered:true}]},
   {at:timestamp+3600000,type:'HISTORY_RECALL',items:[{msgId:'12',fromName:'Gia Linh · Dữ liệu thử',ts:null,recovered:false}]},
   {at:timestamp,type:'SIDEBAR_RECALL',items:[{fromName:'Hội thoại thử nghiệm',ts:timestamp,text:'Một phần nội dung xem trước…',source:'sidebar',recovered:true}]},
 ];
@@ -30,13 +30,14 @@ const server = http.createServer(async (request,response) => {
   else if(url.pathname==='/api/update/check')payload={available:updateAvailable,current:'1234567',latest:'7654321',target:'7'.repeat(40),behind:2};
   else if(url.pathname==='/api/update/apply'){updateStarted=true;payload={started:true};}
   else if (url.pathname === '/api/stats') payload = {messages:128,recalls:3,connection};
+  else if (url.pathname === '/api/conversations') payload={items:[{conversationId:'group-4',convName:'Lớp SE · Dữ liệu thử',isGroup:true}]};
   else if (url.pathname === '/api/recalled') payload = {stats:{messages:128,recalls:3},recalls:events};
   else if (url.pathname === '/api/search') {
     const query = url.searchParams.get('q') || '';
     if (query === 'slow') await new Promise(resolve => setTimeout(resolve,350));
     payload = {stats:{messages:128,people:3},results:[{msgId:'21',fromUid:'0',fromName:'Bạn · Dữ liệu thử',ts:timestamp,text:query || 'Bản ghi dùng để kiểm thử giao diện',media:'javascript:window.fixtureInjected=true'}]};
   } else if (url.pathname === '/api/media-cache') {
-    const fixtures = [{f:'fixture "one".png',ext:'png',kind:'image',size:15000},{f:'fixture-video.mp4',ext:'mp4',kind:'video',size:2000000},{f:'fixture-two.png',ext:'png',kind:'image',size:12000}];
+    const fixtures = [{f:'fixture "one".png',ext:'png',kind:'image',size:15000},{f:'fixture-video.mp4',ext:'mp4',kind:'video',size:2000000,conversationId:'group-4',convName:'Lớp SE · Dữ liệu thử',isGroup:true,mediaSaved:true,url:'/cache?f=fixture-video.mp4'},{f:'fixture-two.png',ext:'png',kind:'image',size:12000}];
     const offset = Number(url.searchParams.get('offset') || 0);
     payload = {total:3,items:fixtures.slice(offset,offset+2)};
   } else {response.writeHead(404);response.end();return;}
@@ -86,7 +87,7 @@ try {
   const vietnamTime=new Intl.DateTimeFormat('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date(timestamp));
   assert((await page.locator('.card').first().locator('.time').textContent()).includes(vietnamTime));
   assert((await page.locator('.card').first().locator('.time').textContent()).startsWith('Ghi nhận thu hồi'));
-  assert.equal(await page.locator('.card').nth(1).locator('.time').textContent(),'Tin cũ · Chưa rõ thời gian');
+  assert.equal(await page.locator('.card').filter({hasText:'Gia Linh'}).locator('.time').textContent(),'Tin cũ · Chưa rõ thời gian');
   pass('recall observation and unknown history times are distinct; Vietnam time stays correct in a UTC browser');
   assert.equal(await page.locator('#list img').count(),0);
   assert.equal(await page.evaluate(()=>window.fixtureInjected),undefined);
@@ -98,6 +99,32 @@ try {
     assert((await page.locator('.card').innerText()).includes(expected));
   }
   pass('all recall status filters');
+  await page.locator('#recall-filter').selectOption('all');
+  await page.locator('.view-options summary').click();
+  assert((await page.locator('.conversation-label').allTextContents()).some(label=>label==='Nhóm: Lớp SE · Dữ liệu thử'));
+  await page.locator('#conversation-filter').selectOption('group-4');
+  assert.equal(await page.locator('.card').count(),1);
+  assert.equal(await page.locator('.message-links a').getAttribute('href'),'https://example.org/document');
+  await page.locator('#date-from').fill('2026-12-04T06:00');
+  await page.locator('#date-to').fill('2026-12-04T06:00');
+  assert.equal(await page.locator('.card').count(),1,'Inclusive Vietnam wall-clock range in UTC browser');
+  await page.locator('#date-from').fill('2026-12-04T06:01');
+  assert.equal(await page.locator('.card').count(),0);
+  assert((await page.locator('#filter-note').textContent()).includes('phải trước'));
+  await page.locator('#reset-filters').click();
+  await page.locator('#content-filter').selectOption('link');
+  assert.equal(await page.locator('.card').count(),1);
+  await page.locator('#reset-filters').click();
+  await page.locator('#layout-filter').selectOption('grid');
+  await page.locator('#group-filter').selectOption('conversation');
+  assert.equal(await page.locator('.cards.layout-grid').count(),2);
+  assert((await page.locator('.group-heading').allTextContents()).includes('Nhóm: Lớp SE · Dữ liệu thử'));
+  await page.locator('#layout-filter').selectOption('compact');
+  assert.equal(await page.locator('.cards.layout-compact').count(),2);
+  await page.locator('#layout-filter').selectOption('list');
+  await page.locator('#group-filter').selectOption('');
+  await page.locator('.view-options summary').click();
+  pass('group identity, safe links, Vietnam date boundaries, invalid interval, layouts and grouping');
   await page.locator('#recall-filter').selectOption('all');
   await page.locator('#query').fill('Minh An');
   assert.equal(await page.locator('.card').count(),1);
@@ -130,6 +157,7 @@ try {
   await page.locator('#refresh').click();await page.waitForFunction(()=>document.querySelector('#status-text').textContent.includes('Kết nối sẵn sàng'));
   assert((await page.locator('#status-text').textContent()).includes('Chưa nhận được tin'));
   pass('proxy readiness is distinct from message capture');
+  const unreadBeforeNew=Number(await page.locator('#unread-count').textContent());
   events.push({at:timestamp,type:'DIFF_RECALL',items:[{msgId:'31',fromName:'Sticker fixture',ts:timestamp,recovered:true,text:'{"id":46669,"catId":11984,"type":7}',media:'/cache?f=fixture-sticker.webp',mediaKind:'sticker'},{msgId:'32',fromName:'Photo fixture',ts:timestamp,recovered:true,text:'',media:'media/photo.png',mediaKind:'image'}]});
   await page.locator('[data-tab=recall]').click();
   await page.waitForSelector('.message-media.sticker img');
@@ -138,7 +166,7 @@ try {
   assert(!(await page.locator('#list').innerText()).includes('catId'));
   assert.equal(await page.locator('.card').filter({has:page.locator('.sticker')}).locator('[data-copy]').count(),0);
   pass('images and stickers render without technical metadata or a metadata copy button');
-  assert.equal(await page.locator('.new-badge').count(),4);
+  assert.equal(await page.locator('.new-badge').count(),unreadBeforeNew+2);
   await page.locator('#mark-all-read').click();
   assert.equal(await page.locator('.new-badge').count(),0);
   assert.equal(await page.locator('#unread-count').isVisible(),false);
@@ -149,7 +177,8 @@ try {
   await page.locator('[data-tab=media]').click();await page.waitForFunction(()=>document.querySelectorAll('.media-cell').length===2);
   await page.locator('#load-more').click();await page.waitForFunction(()=>document.querySelectorAll('.media-cell').length===3);
   assert.equal(await page.locator('#more').isVisible(),false);
-  pass('media browsing and load more');
+  assert((await page.locator('.media-context').allTextContents()).some(text=>text.includes('Nhóm: Lớp SE') && text.includes('Đã lưu trên máy')));
+  pass('media browsing, conversation attribution, saved copy status and load more');
   await page.locator('[data-tab=recall]').click();await page.waitForSelector('.card');
   await page.waitForFunction(()=>document.querySelector('#list').getAttribute('aria-busy')==='false');
   await page.locator('#theme').click();
@@ -157,7 +186,14 @@ try {
     await page.setViewportSize({width,height:1000});
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),`Horizontal overflow at ${width}px`);
   }
-  pass('no horizontal overflow at 320, 375, 768 and 1440 pixels');
+  await page.locator('.view-options summary').click();
+  for(const width of [320,375,768,1440]) {
+    await page.setViewportSize({width,height:1000});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),`Filter controls overflow at ${width}px`);
+  }
+  if(process.env.ZCAP_UI_SCREENSHOTS) await page.screenshot({path:path.join(process.env.ZCAP_UI_SCREENSHOTS,'zalo-recall-filters-demo.png'),fullPage:true});
+  await page.locator('.view-options summary').click();
+  pass('no horizontal overflow, including expanded filters, at 320, 375, 768 and 1440 pixels');
   await page.setViewportSize({width:1440,height:1000});
   if(process.env.ZCAP_UI_SCREENSHOTS) await page.screenshot({path:path.join(process.env.ZCAP_UI_SCREENSHOTS,'zalo-recall-light-demo.png'),fullPage:true});
   await page.setViewportSize({width:375,height:900});

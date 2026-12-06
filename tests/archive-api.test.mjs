@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+
+test('real archive API retains recalled files after reload and filters group media before pagination',async()=>{
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'zcap-archive-test-'));
+  const repository=new URL('../',import.meta.url);
+  for(const entry of await fs.readdir(repository)) if(/\.mjs$/.test(entry)||['hook.js','viewer.html'].includes(entry)) await fs.copyFile(new URL(entry,repository),path.join(directory,entry));
+  await fs.mkdir(path.join(directory,'data','media'),{recursive:true});
+  const ts=Date.parse('2026-12-06T08:00:00+07:00');
+  const records=[{msgId:'91',fromUid:'1',conversationId:'4',msgType:'chat.file',content:{title:'Tài liệu.pdf'},ts,mediaLocal:'media/91.pdf'},
+    {msgId:'92',fromUid:'2',conversationId:'5',content:'newer other chat',ts:ts+1000}];
+  await fs.writeFile(path.join(directory,'data','messages.jsonl'),records.map(record=>JSON.stringify(record)).join('\n'));
+  await fs.writeFile(path.join(directory,'data','conversations.jsonl'),JSON.stringify({conversationId:'4',convName:'Nhóm lớp',isGroup:true})+'\n');
+  await fs.writeFile(path.join(directory,'data','recalls.jsonl'),JSON.stringify({at:ts+2000,type:'WIRE_RECALL',conversationId:'4',msgIds:['91'],originals:[{msgId:'91',missing:true}]})+'\n');
+  await fs.writeFile(path.join(directory,'data','media','91.pdf'),'%PDF-fixture-preserved');
+  const reservation=net.createServer(); reservation.listen(0,'127.0.0.1'); await once(reservation,'listening');
+  const port=reservation.address().port; await new Promise(resolve=>reservation.close(resolve));
+  let child;
+  try {
+    for(let cycle=0;cycle<2;cycle++) {
+      child=spawn(process.execPath,['capture-agent.mjs'],{cwd:directory,windowsHide:true,stdio:'ignore',env:{...process.env,APPDATA:directory,ZCAP_TRANSPORT:'tcp',ZCAP_CDP_PORT:'1',ZCAP_VIEWER_PORT:String(port)}});
+      const origin=`http://127.0.0.1:${port}`;
+      let ready=false;
+      for(let attempt=0;attempt<60;attempt++) {
+        try {if((await fetch(origin+'/api/stats',{signal:AbortSignal.timeout(500)})).ok){ready=true;break;}}catch{}
+        await new Promise(resolve=>setTimeout(resolve,50));
+      }
+      assert(ready,'fixture agent starts');
+      const search=await (await fetch(origin+'/api/search?q=Nh%C3%B3m&conversation=4&limit=1')).json();
+      assert.equal(search.results.length,1); assert.equal(search.results[0].msgId,'91'); assert.equal(search.results[0].isGroup,true);
+      const recalled=await (await fetch(origin+'/api/recalled')).json();
+      assert.equal(recalled.recalls[0].items[0].mediaSaved,true);assert.equal(recalled.recalls[0].items[0].convName,'Nhóm lớp');
+      assert.equal(await (await fetch(origin+'/media/91.pdf')).text(),'%PDF-fixture-preserved');
+      const media=await (await fetch(origin+`/api/media-cache?conversation=4&from=${ts}&to=${ts}&kind=file`)).json();
+      assert.equal(media.total,1);assert.equal(media.items[0].url,'media/91.pdf');assert.equal(media.items[0].convName,'Nhóm lớp');
+      const exited=once(child,'exit');child.kill();await exited;child=null;
+    }
+  } finally {
+    if(child){const exited=once(child,'exit');child.kill();await exited;}
+    assert(path.resolve(directory).startsWith(path.resolve(os.tmpdir())+path.sep+'zcap-archive-test-'));
+    await fs.rm(directory,{recursive:true,force:true});
+  }
+});
