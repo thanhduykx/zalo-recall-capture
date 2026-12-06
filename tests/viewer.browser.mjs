@@ -17,6 +17,8 @@ const events = [
   {at:timestamp,type:'SIDEBAR_RECALL',items:[{fromName:'Hội thoại thử nghiệm',ts:timestamp,text:'Một phần nội dung xem trước…',source:'sidebar',recovered:true}]},
 ];
 let fail = false;
+const sharedSeen = new Set();
+const fixtureKey=(event,item,index)=>JSON.stringify([event.type,event.at,event.conversationId||'',item.msgId||'',item.source||'',item.msgId?'':index]);
 let updateAvailable=true,updateStarted=false;
 let connection = {transport:'pipe',state:'connected',capturedThisRun:12,hookInstalled:true,zaloVersion:'26.11.20'};
 const server = http.createServer(async (request,response) => {
@@ -26,12 +28,17 @@ const server = http.createServer(async (request,response) => {
   if (url.pathname === '/cache') {response.writeHead(200,{'content-type':'image/svg+xml'});response.end('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><rect width="240" height="240" fill="#e1f3ed"/><circle cx="120" cy="105" r="55" fill="#08796c"/><text x="120" y="200" text-anchor="middle" fill="#172d32" font-size="20">MEDIA TEST</text></svg>');return;}
   if (fail) {response.writeHead(503);response.end();return;}
   let payload;
-  if(url.pathname==='/api/update/status')payload={token:'synthetic-ui-token',phase:'idle'};
+  if(url.pathname==='/api/read'){
+    let body='';for await(const chunk of request)body+=chunk;const input=JSON.parse(body);
+    if(input.all)events.forEach(event=>event.items.forEach((item,index)=>sharedSeen.add(fixtureKey(event,item,index))));else input.keys.forEach(key=>sharedSeen.add(key));
+    payload={unread:events.reduce((sum,event)=>sum+event.items.filter((item,index)=>!sharedSeen.has(fixtureKey(event,item,index))).length,0)};
+  }
+  else if(url.pathname==='/api/update/status')payload={token:'synthetic-ui-token',phase:'idle'};
   else if(url.pathname==='/api/update/check')payload={available:updateAvailable,current:'1234567',latest:'7654321',target:'7'.repeat(40),behind:2};
   else if(url.pathname==='/api/update/apply'){updateStarted=true;payload={started:true};}
   else if (url.pathname === '/api/stats') payload = {messages:128,recalls:3,connection};
   else if (url.pathname === '/api/conversations') payload={items:[{conversationId:'group-4',convName:'Lớp SE · Dữ liệu thử',isGroup:true}]};
-  else if (url.pathname === '/api/recalled') payload = {stats:{messages:128,recalls:3},recalls:events};
+  else if (url.pathname === '/api/recalled') payload = {stats:{messages:128,recalls:3},recalls:events,seen:[...sharedSeen]};
   else if (url.pathname === '/api/search') {
     const query = url.searchParams.get('q') || '';
     if (query === 'slow') await new Promise(resolve => setTimeout(resolve,350));
@@ -129,7 +136,7 @@ try {
   await page.locator('#query').fill('Minh An');
   assert.equal(await page.locator('.card').count(),1);
   await page.locator('[data-copy]').click();
-  assert((await page.evaluate(()=>navigator.clipboard.readText())).includes('Nội dung đã lưu'));
+  assert((await page.evaluate(()=>navigator.clipboard.readText())).includes('Mình đã nhận được tài liệu'));
   await page.locator('#clear').click();
   assert.equal(await page.locator('.card').count(),3);
   pass('search, clear and copy');
@@ -167,7 +174,7 @@ try {
   assert.equal(await page.locator('.card').filter({has:page.locator('.sticker')}).locator('[data-copy]').count(),0);
   pass('images and stickers render without technical metadata or a metadata copy button');
   assert.equal(await page.locator('.new-badge').count(),unreadBeforeNew+2);
-  await page.locator('#mark-all-read').click();
+  await page.locator('#mark-all-read').click();await page.waitForFunction(()=>document.querySelectorAll('.new-badge').length===0);
   assert.equal(await page.locator('.new-badge').count(),0);
   assert.equal(await page.locator('#unread-count').isVisible(),false);
   await page.locator('#refresh').click();
