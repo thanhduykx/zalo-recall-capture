@@ -120,6 +120,78 @@ def _recall_reason(message: dict, content_dict: dict | None) -> str | None:
     return None
 
 
+def _extract_quote(message: dict, conversation: str, group: bool, observed_at: int):
+    """Extract compact quote summary and an optional secondary msg record for the quoted original."""
+    q = message.get("quote")
+    if not isinstance(q, dict):
+        return None, None
+    q_msg_id = identifier(q.get("globalMsgId") or q.get("msgId"))
+    q_cli_id = identifier(q.get("cliMsgId"))
+    if not q_msg_id and not q_cli_id:
+        return None, None
+    q_from = identifier(q.get("ownerId") or q.get("uidFrom")) or "0"
+    q_dname = str(q.get("fromD") or q.get("dName") or "")[:256].strip()
+    q_ts = _normalize_timestamp(q.get("ts"))
+    q_text = str(q.get("msg") or q.get("text") or q.get("content") or "")[:4000].strip()
+
+    q_media = {}
+    attach_raw = q.get("attach")
+    attach_obj = None
+    if isinstance(attach_raw, dict):
+        attach_obj = attach_raw
+    elif isinstance(attach_raw, str) and attach_raw.strip().startswith("{"):
+        try:
+            parsed_att = json.loads(attach_raw)
+            if isinstance(parsed_att, dict):
+                attach_obj = parsed_att
+        except (ValueError, TypeError):
+            attach_obj = None
+    if isinstance(attach_obj, dict):
+        for key in ("oriUrl", "hdUrl", "normalUrl", "url", "stickerUrl", "thumbUrl", "thumb", "href", "fileUrl", "downloadUrl"):
+            val = attach_obj.get(key)
+            if isinstance(val, str) and len(val) <= 8192 and val.startswith("https://"):
+                q_media[key] = val
+        if not q_text:
+            q_text = str(attach_obj.get("title") or attach_obj.get("description") or "")[:4000].strip()
+
+    summary = {}
+    if q_msg_id:
+        summary["msgId"] = q_msg_id
+    if q_cli_id:
+        summary["cliMsgId"] = q_cli_id
+    if q_from:
+        summary["fromUid"] = q_from
+    if q_dname:
+        summary["dName"] = q_dname
+    if q_text:
+        summary["text"] = q_text[:1000]
+    if q_ts is not None:
+        summary["ts"] = q_ts
+
+    harvested = None
+    if q_msg_id and (q_text or q_media):
+        q_type = q.get("cliMsgType") if isinstance(q.get("cliMsgType"), (str, int)) else "webchat"
+        q_to = conversation if (group or q_from == "0") else "0"
+        q_data = {
+            "msgId": q_msg_id,
+            "fromUid": q_from,
+            "toUid": q_to,
+            "conversationId": conversation,
+            "isGroup": group,
+            "msgType": q_type,
+            "content": q_text,
+            "ts": q_ts,
+            "dName": q_dname,
+            "fromQuote": True,
+        }
+        if q_cli_id:
+            q_data["cliMsgId"] = q_cli_id
+        if q_media:
+            q_data["media"] = q_media
+        harvested = {"kind": "msg", "at": observed_at, "data": q_data}
+    return (summary or None), harvested
+
+
 def project_messages(payload) -> list[dict]:
     """Export normalized message, recall, conversation, reaction & control records, never raw envelopes or credentials."""
     if not isinstance(payload, dict):
@@ -199,11 +271,22 @@ def project_messages(payload) -> list[dict]:
                     except (ValueError, TypeError):
                         params = {}
                 if isinstance(params, dict):
-                    for key in ("oriUrl", "hdUrl", "normalUrl", "url", "fileUrl", "downloadUrl"):
+                    for key in ("oriUrl", "hdUrl", "hd", "normalUrl", "url", "fileUrl", "downloadUrl"):
                         value = params.get(key)
-                        if key not in media and isinstance(value, str) and len(value) <= 8192 and value.startswith("https://"):
-                            media[key] = value
+                        out_key = "hdUrl" if key == "hd" else key
+                        if out_key not in media and isinstance(value, str) and len(value) <= 8192 and value.startswith("https://"):
+                            media[out_key] = value
+                sticker_id = identifier(content.get("id"))
+                if sticker_id and content.get("catId") is not None and "stickerUrl" not in media:
+                    media["stickerUrl"] = f"https://zalo-api.zadn.vn/api/emoticon/sticker/webpc?eid={sticker_id}&size=130"
+                action_name = str(content.get("action") or "").strip()
                 content = next((content.get(key) for key in ("text", "title", "caption", "description") if isinstance(content.get(key), str) and content.get(key).strip()), "")
+                if not content and not media:
+                    p_title = str(params.get("title") or params.get("desc") or params.get("description") or "").strip() if isinstance(params, dict) else ""
+                    if action_name == "zinstant.bankcard":
+                        content = "[Thẻ ngân hàng]" + (f" {p_title[:200]}" if p_title else "")
+                    elif message.get("msgType") == "chat.webcontent" or action_name.startswith("zinstant."):
+                        content = p_title[:4000] if p_title else (f"[Thẻ tương tác: {action_name[:64]}]" if action_name else "[Nội dung thẻ]")
             if not isinstance(content, str) or (not content.strip() and not media):
                 continue
             kind = message.get("msgType", "webchat")
@@ -211,6 +294,7 @@ def project_messages(payload) -> list[dict]:
                 continue
             timestamp = _normalize_timestamp(message.get("ts"))
             name = message.get("dName")
+            quote_summary, quote_msg = _extract_quote(message, conversation, group, observed_at)
             msg_data = {
                 "msgId": msg_id, "fromUid": sender, "toUid": recipient or "0",
                 "conversationId": conversation, "isGroup": group, "convName": str(message.get("groupName") or "")[:256], "msgType": kind, "content": content[:4000],
@@ -220,6 +304,10 @@ def project_messages(payload) -> list[dict]:
                 msg_data["cliMsgId"] = cli_msg_id
             if media:
                 msg_data["media"] = media
+            if quote_summary:
+                msg_data["quote"] = quote_summary
+            if quote_msg:
+                records.append(quote_msg)
             records.append({"kind": "msg", "at": observed_at, "data": msg_data})
 
     # 2. Reactions (cmd=610/611/612: reacts & reactGroups)

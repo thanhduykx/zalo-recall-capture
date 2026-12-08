@@ -391,9 +391,17 @@ function onMessage(rec) {
   noteName(rec.fromUid, rec.dName);
   const prev = messages.get(rec.msgId);
   const usable = record => !isRecallMsgType(record) && (!isEmptyContent(record.content) || !!mediaView(record).media);
+  if (rec.fromQuote === true && prev && usable(prev)) {
+    if (!prev.cliMsgId && rec.cliMsgId) {
+      prev.cliMsgId = String(rec.cliMsgId);
+      msgStream.write(JSON.stringify(prev) + '\n');
+    }
+    return;
+  }
   const prevText = prev && usable(prev) ? comparableEditText(prev) : '';
   const nextText = usable(rec) ? comparableEditText(rec) : '';
   const merged = mergeCapturedOriginal(prev,{...rec,capturedAt:rec._at},usable);
+  if (!merged.quote && prev?.quote) merged.quote = prev.quote;
   if (prevText && nextText && prevText !== nextText) {
     const history = Array.isArray(prev.editHistory) ? [...prev.editHistory] : [];
     if (!history.length || history[history.length - 1].content !== prevText) {
@@ -641,6 +649,7 @@ function recalledView() {
         text: extractText(o),
         reactions: reactionsSummary(o.msgId),
         editHistory: liveMsg?.editHistory || o.editHistory || undefined,
+        quote: liveMsg?.quote || o.quote || undefined,
         ...conversationView({...r,...liveMsg},conversations),
         ...mediaView(liveMsg || o),
       };
@@ -664,7 +673,7 @@ function searchArchive(q, limit, params = new URLSearchParams()) {
     for(const message of messages.values()) {
       const text=textOfMsg(message),media=mediaView(message);
       if(!text && !media.media)continue;
-      rows.push({msgId:message.msgId,fromName:nameOf(message.fromUid),fromUid:message.fromUid,...conversationView(message,conversations),ts:sentTime(message),text:typeof text==='string'?text:'',recalled:recalledIds.has(String(message.msgId)),reactions:reactionsSummary(message.msgId),editHistory:message.editHistory||undefined,...media,downloadState:downloadStates.get(String(message.msgId)) || (media.mediaSaved?'saved':null)});
+      rows.push({msgId:message.msgId,fromName:nameOf(message.fromUid),fromUid:message.fromUid,...conversationView(message,conversations),ts:sentTime(message),text:typeof text==='string'?text:'',recalled:recalledIds.has(String(message.msgId)),reactions:reactionsSummary(message.msgId),editHistory:message.editHistory||undefined,quote:message.quote||undefined,...media,downloadState:downloadStates.get(String(message.msgId)) || (media.mediaSaved?'saved':null)});
     }
     searchCache={revision,rows};
   }

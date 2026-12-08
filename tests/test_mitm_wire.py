@@ -193,6 +193,32 @@ class ObserverTests(unittest.IsolatedAsyncioTestCase):
         rec_van = next(r['data'] for r in extra_recs if r['kind'] == 'recall' and r['data']['recallReason'] == 'vanish')
         self.assertEqual(rec_van['cliMsgIds'], ['9001'])
 
+        # 6. ID-only sticker -> webpc?eid=..., params.hd -> hdUrl, quote harvesting + summary, chat.webcontent rich card
+        discovery_recs = project_messages({
+            'data': {
+                'msgs': [
+                    {'msgId': '901', 'uidFrom': '12', 'idTo': '0', 'msgType': 'chat.sticker', 'content': {'id': 21456, 'catId': 10302, 'type': 7}},
+                    {'msgId': '902', 'uidFrom': '12', 'idTo': '0', 'msgType': 'chat.photo', 'content': {'title': '', 'href': 'https://photo.zdn.vn/thumb.jpg', 'params': json.dumps({'hd': 'https://photo.zdn.vn/full-hd.jpg'})}},
+                    {'msgId': '903', 'uidFrom': '0', 'idTo': '12', 'msgType': 'webchat', 'content': 'Reply text', 'quote': {'globalMsgId': '850', 'cliMsgId': '8500', 'ownerId': '12', 'fromD': 'Alice', 'msg': 'Pre-startup original', 'ts': 1796743105534, 'cliMsgType': 1}},
+                    {'msgId': '904', 'uidFrom': '0', 'idTo': '12', 'msgType': 'chat.webcontent', 'content': {'title': '', 'action': 'zinstant.bankcard', 'params': json.dumps({'title': 'VCB Transfer'})}},
+                ],
+            }
+        })
+        st901 = next(r['data'] for r in discovery_recs if r['kind'] == 'msg' and r['data']['msgId'] == '901')
+        self.assertEqual(st901['media']['stickerUrl'], 'https://zalo-api.zadn.vn/api/emoticon/sticker/webpc?eid=21456&size=130')
+        ph902 = next(r['data'] for r in discovery_recs if r['kind'] == 'msg' and r['data']['msgId'] == '902')
+        self.assertEqual(ph902['media']['hdUrl'], 'https://photo.zdn.vn/full-hd.jpg')
+        q850 = next(r['data'] for r in discovery_recs if r['kind'] == 'msg' and r['data']['msgId'] == '850')
+        self.assertTrue(q850['fromQuote'])
+        self.assertEqual(q850['content'], 'Pre-startup original')
+        self.assertEqual(q850['dName'], 'Alice')
+        rep903 = next(r['data'] for r in discovery_recs if r['kind'] == 'msg' and r['data']['msgId'] == '903')
+        self.assertEqual(rep903['quote']['msgId'], '850')
+        self.assertEqual(rep903['quote']['text'], 'Pre-startup original')
+        wc904 = next(r['data'] for r in discovery_recs if r['kind'] == 'msg' and r['data']['msgId'] == '904')
+        self.assertIn('[Thẻ ngân hàng]', wc904['content'])
+        self.assertIn('VCB Transfer', wc904['content'])
+
 
 if __name__ == '__main__':
     unittest.main()
