@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node capture-agent.mjs",
+    "test": "node --test tests/*.mjs",
     "clean": "powershell -ExecutionPolicy Bypass -File ./sanitize.ps1"
   },
   "dependencies": {

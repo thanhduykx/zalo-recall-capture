@@ -38,6 +38,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const MESSAGES_LOG = path.join(DATA_DIR, "messages.jsonl");
 const RECALLS_LOG = path.join(DATA_DIR, "recalls.jsonl");
+const FLOWS_LOG = path.join(DATA_DIR, "flows.jsonl");
 const MEDIA_DIR = path.join(DATA_DIR, "media");
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 const HOOK_SRC = fs.readFileSync(path.join(__dir, "hook.js"), "utf8");
@@ -115,9 +116,40 @@ async function downloadMedia(rec) {
 // ---------- in-memory state -------------------------------------------------
 const messages = new Map();   // msgId -> last captured record
 const recalls = [];           // list of { at, type, conversationId, msgIds, originals:[...] }
+const flows = [];             // bounded ring buffer of recent runtime flow events
+const MAX_FLOWS_MEM = 1000;
 const seenActionTypes = new Set();
 const recalledIds = new Set(); // msgIds known to be recalled
 const nameByUid = new Map();   // uid -> display name (from message dName)
+let latestDiagnostics = { hookVersion: null, discoveredPath: "pending", learnedUndoTypes: [20], wsCmds: [], actionTypeCount: 0, ua: "" };
+
+const ZALO_WS_CMD_NAMES = {
+  1: "KEY_EXCHANGE",
+  2: "PING_HEARTBEAT",
+  4: "WS_KEEPALIVE_ACK",
+  501: "REALTIME_MSG_1V1",
+  502: "DELIVERED_ACK",
+  503: "SEEN_ACK",
+  504: "MSG_ACK",
+  510: "PULL_MISSED_1V1",
+  511: "PULL_MISSED_GROUP",
+  513: "CONTROL_UNDO_SYNC",
+  514: "CONTROL_REACTION",
+  516: "CONTROL_GROUP_SYNC",
+  518: "CONTROL_EVENT",
+  521: "REALTIME_MSG_GROUP",
+  532: "RESP_ACK",
+  564: "SIGNAL_PRESENCE",
+  601: "SYNC_CONTROLS_REACTIONS",
+  602: "TYPING_EVENT",
+  603: "GROUP_EVENT",
+  610: "SYNC_RECALL_1V1",
+  611: "SYNC_RECALL_GROUP",
+};
+function wsCmdLabel(cmd) {
+  if (cmd == null) return "";
+  return ZALO_WS_CMD_NAMES[cmd] ? `${cmd} (${ZALO_WS_CMD_NAMES[cmd]})` : `CMD_${cmd}`;
+}
 
 function noteName(uid, dName) {
   if (uid != null && dName && dName !== "undefined") nameByUid.set(String(uid), dName);
@@ -142,32 +174,51 @@ function loadExisting() {
   try {
     for (const line of fs.readFileSync(MESSAGES_LOG, "utf8").split("\n")) {
       if (!line.trim()) continue;
-      const r = JSON.parse(line);
-      if (r.msgId) { messages.set(r.msgId, r); noteName(r.fromUid, r.dName); if (r.mediaLocal) downloadedMedia.add(String(r.msgId)); }
+      try {
+        const r = JSON.parse(line);
+        if (r.msgId) { messages.set(r.msgId, r); noteName(r.fromUid, r.dName); if (r.mediaLocal) downloadedMedia.add(String(r.msgId)); }
+      } catch {}
     }
   } catch {}
   try {
     for (const line of fs.readFileSync(RECALLS_LOG, "utf8").split("\n")) {
       if (!line.trim()) continue;
-      const e = JSON.parse(line);
-      recalls.push(e);
-      (e.msgIds || []).forEach((id) => recalledIds.add(String(id)));
+      try {
+        const e = JSON.parse(line);
+        recalls.push(e);
+        (e.msgIds || []).forEach((id) => recalledIds.add(String(id)));
+      } catch {}
     }
   } catch {}
-  log(`loaded ${messages.size} messages, ${recalls.length} recalls from disk`);
+  try {
+    const flowLines = fs.readFileSync(FLOWS_LOG, "utf8").split("\n").filter((l) => l.trim());
+    for (const line of flowLines.slice(-MAX_FLOWS_MEM)) {
+      try {
+        const f = JSON.parse(line);
+        if (f && f.stage) flows.push(f);
+      } catch {}
+    }
+  } catch {}
+  log(`loaded ${messages.size} messages, ${recalls.length} recalls, ${flows.length} flows from disk`);
 }
 
 const msgStream = fs.createWriteStream(MESSAGES_LOG, { flags: "a" });
 const recallStream = fs.createWriteStream(RECALLS_LOG, { flags: "a" });
+const flowStream = fs.createWriteStream(FLOWS_LOG, { flags: "a" });
 
 function log(...a) { console.log(new Date().toISOString().slice(11, 19), ...a); }
 
 // ---------- record handlers -------------------------------------------------
-const PLACEHOLDER_RE = /thu h[ồo]i|đã được thu hồi|tin nhắn đã/i;
+const PLACEHOLDER_RE =
+  /thu h[ồo]i|đã được thu hồi|tin nhắn đã thu|tin nhắn đã bị xóa|message (was |has been )?(recalled|unsent|deleted)|unsent a message/i;
+const MEDIA_URL_KEYS = ["oriUrl", "normalUrl", "hdUrl", "thumbUrl", "href", "url", "src", "downloadUrl"];
 function isEmptyContent(c) {
   if (c == null) return true;
   if (typeof c === "string") return c.trim() === "" || PLACEHOLDER_RE.test(c);
   if (typeof c === "object") {
+    for (const k of MEDIA_URL_KEYS) {
+      if (typeof c[k] === "string" && /^https?:/i.test(c[k])) return false;
+    }
     const s = c.title || c.text || c.caption || c.description || "";
     return s === "" || PLACEHOLDER_RE.test(String(s));
   }
@@ -222,10 +273,22 @@ function onRecall(rec) {
   toast(`🔓 ${who} vừa thu hồi 1 tin`, text ? String(text).slice(0, 180) : "(không có bản gốc đã lưu)");
 }
 
+function onFlow(ev) {
+  if (!ev || !ev.stage) return;
+  const entry = Object.assign({ at: ev._at || Date.now() }, ev);
+  if (entry.cmd != null) entry.cmdLabel = wsCmdLabel(entry.cmd);
+  delete entry._at;
+  flows.push(entry);
+  if (flows.length > MAX_FLOWS_MEM) flows.shift();
+  try { flowStream.write(JSON.stringify(entry) + "\n"); } catch {}
+}
+
 function handleRecord(obj) {
   const { kind, data, at } = obj;
   if (kind === "msg") { data._at = at; onMessage(data); }
   else if (kind === "recall") { data._at = at; onRecall(data); }
+  else if (kind === "flow") { data._at = at; onFlow(data); }
+  else if (kind === "diagnostics") { latestDiagnostics = Object.assign({}, latestDiagnostics, data, { updatedAt: at }); }
   else if (kind === "action-type") { if (!seenActionTypes.has(data)) { seenActionTypes.add(data); } }
   else if (kind === "hook-status") { log("hook:", data, "@", obj.href || ""); }
   else if (kind === "error") { log("hook-error:", data); }
@@ -453,9 +516,35 @@ const server = http.createServer(async (req, res) => {
         fs.createReadStream(fp).pipe(res);
       }
     } catch (e) { res.writeHead(500); res.end("convert error: " + e.message); }
+  } else if (req.url.startsWith("/api/flows")) {
+    const u = new URL(req.url, "http://x");
+    const stage = (u.searchParams.get("stage") || "").toLowerCase();
+    const q = (u.searchParams.get("q") || "").toLowerCase();
+    const limit = Math.min(500, Number(u.searchParams.get("limit")) || 200);
+    let items = flows.slice().reverse();
+    if (stage) {
+      items = items.filter((f) => {
+        if (stage === "ws") return f.stage === "ws_send" || f.stage === "ws_recv";
+        if (stage === "state") return f.stage === "state_msg" || f.stage === "state_recall" || f.stage === "state_edit" || f.stage === "sidebar_recall";
+        return f.stage === stage;
+      });
+    }
+    if (q) items = items.filter((f) => JSON.stringify(f).toLowerCase().includes(q));
+    const stageCounts = {};
+    for (const f of flows) stageCounts[f.stage] = (stageCounts[f.stage] || 0) + 1;
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ total: flows.length, stageCounts, diagnostics: latestDiagnostics, items: items.slice(0, limit) }));
+  } else if (req.url.startsWith("/api/diagnostics")) {
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({
+      cdpPort: CDP_PORT,
+      attachedTargets: attached.size,
+      diagnostics: latestDiagnostics,
+      stats: { messages: messages.size, recalls: recalls.length, flows: flows.length, actionTypes: seenActionTypes.size },
+    }));
   } else if (req.url.startsWith("/api/stats")) {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ messages: messages.size, recalls: recalls.length, actionTypes: [...seenActionTypes].sort() }));
+    res.end(JSON.stringify({ messages: messages.size, recalls: recalls.length, flows: flows.length, diagnostics: latestDiagnostics, actionTypes: [...seenActionTypes].sort() }));
   } else {
     res.writeHead(404); res.end("not found");
   }
@@ -496,6 +585,9 @@ const VIEWER_HTML = `<!doctype html><html lang="vi"><head><meta charset="utf-8">
   .kinds{display:flex;gap:6px;margin-left:8px}
   .kinds button{background:transparent;border:1px solid var(--line);color:var(--fg);border-radius:8px;padding:4px 10px}
   .kinds button.on{background:var(--accent);color:#031;border-color:var(--accent)}
+  .diag{background:var(--card);border:1px solid var(--accent);border-radius:12px;padding:10px 14px;margin:10px 0;font-size:13px;display:flex;flex-wrap:wrap;gap:10px}
+  .stage{font-size:11px;padding:2px 8px;border-radius:999px;font-weight:700;background:#334155;color:#fff}
+  .stage.ws_recv,.stage.ws_send{background:#2563eb}.stage.redux_action{background:#7c3aed}.stage.state_recall,.stage.sidebar_recall{background:#f59e0b;color:#000}.stage.state_msg,.stage.dom_overlay{background:#0d9488}.stage.http{background:#475569}
 </style></head><body>
 <header>
   <div class="row">
@@ -508,6 +600,7 @@ const VIEWER_HTML = `<!doctype html><html lang="vi"><head><meta charset="utf-8">
     <button class="tab active" data-t="recall" onclick="setTab('recall')">Tin thu hồi</button>
     <button class="tab" data-t="archive" onclick="setTab('archive')">Kho lưu trữ (tìm kiếm)</button>
     <button class="tab" data-t="media" onclick="setTab('media')">Thư viện media</button>
+    <button class="tab" data-t="flow" onclick="setTab('flow')">Phân tích luồng (Flow)</button>
   </div>
   <div class="row" id="searchbar" style="margin-top:10px;display:none">
     <input type="search" id="q" placeholder="Tìm theo nội dung hoặc tên người gửi…" oninput="debSearch()">
@@ -518,6 +611,13 @@ const VIEWER_HTML = `<!doctype html><html lang="vi"><head><meta charset="utf-8">
       <button data-k="video" onclick="setKind('video')">Video</button>
       <button data-k="file" onclick="setKind('file')">File</button>
     </div>
+    <div class="kinds" id="flowStages" style="display:none">
+      <button class="on" data-s="" onclick="setFlowStage('')">Tất cả</button>
+      <button data-s="ws" onclick="setFlowStage('ws')">WebSocket</button>
+      <button data-s="redux_action" onclick="setFlowStage('redux_action')">Redux</button>
+      <button data-s="state" onclick="setFlowStage('state')">State/Recall</button>
+      <button data-s="http" onclick="setFlowStage('http')">HTTP</button>
+    </div>
   </div>
 </header>
 <main id="list"><div class="empty">Đang tải…</div></main>
@@ -526,13 +626,40 @@ const VIEWER_HTML = `<!doctype html><html lang="vi"><head><meta charset="utf-8">
 let tab='recall';
 function fmt(ts){ if(!ts) return ''; const n=Number(ts); const d=new Date(n>1e12?n:n*1000); return isNaN(d)?'':d.toLocaleString('vi-VN'); }
 function esc(s){ return (s==null?'':String(s)).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
-let mediaKind='';
+let mediaKind=''; let flowStage='';
 function setTab(t){ tab=t; document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.t===t));
-  const sb=document.getElementById('searchbar'); sb.style.display=(t==='archive'||t==='media')?'flex':'none';
+  const sb=document.getElementById('searchbar'); sb.style.display=(t==='archive'||t==='media'||t==='flow')?'flex':'none';
   document.getElementById('kinds').style.display = t==='media'?'flex':'none';
-  document.getElementById('q').placeholder = t==='media'?'Lọc theo tên file/đường dẫn…':'Tìm theo nội dung hoặc tên người gửi…';
+  document.getElementById('flowStages').style.display = t==='flow'?'flex':'none';
+  document.getElementById('q').placeholder = t==='media'?'Lọc theo tên file/đường dẫn…':(t==='flow'?'Lọc theo cmd, actionType, url, msgId…':'Tìm theo nội dung hoặc tên người gửi…');
   load(); }
-function setKind(k){ mediaKind=k; document.querySelectorAll('.kinds button').forEach(b=>b.classList.toggle('on',b.dataset.k===k)); loadMedia(); }
+function setKind(k){ mediaKind=k; document.querySelectorAll('#kinds button').forEach(b=>b.classList.toggle('on',b.dataset.k===k)); loadMedia(); }
+function setFlowStage(s){ flowStage=s; document.querySelectorAll('#flowStages button').forEach(b=>b.classList.toggle('on',b.dataset.s===s)); loadFlow(); }
+async function loadFlow(){
+  const q=encodeURIComponent(document.getElementById('q').value||'');
+  const j=await (await fetch('/api/flows?limit=250&stage='+flowStage+'&q='+q)).json();
+  const list=document.getElementById('list');
+  const d=j.diagnostics||{};
+  const diagHtml='<div class="diag">'
+    +'<span>🧩 <b>Hook v'+esc(d.hookVersion||'?')+'</b></span>'
+    +'<span>📂 Store Path: <b>'+esc(d.discoveredPath||'pending')+'</b></span>'
+    +'<span>🔄 Undo msgTypes: <b>'+esc((d.learnedUndoTypes||[]).join(', '))+'</b></span>'
+    +'<span>📡 WS Cmds: <b>'+esc((d.wsCmds||[]).join(', ')||'chưa có')+'</b></span>'
+    +'<span>⚡ Actions: <b>'+esc(d.actionTypeCount||0)+'</b></span>'
+    +'</div>';
+  if(!j.items.length){ list.innerHTML=diagHtml+'<div class="empty">Chưa có sự kiện luồng (Flow) nào. Hãy gửi/nhận hoặc thu hồi 1 tin nhắn trên Zalo.</div>'; return; }
+  list.innerHTML=diagHtml+j.items.map(ev=>{
+    let detail='';
+    if(ev.stage==='ws_send'||ev.stage==='ws_recv'){
+      if(ev.kind==='text') detail='TEXT · '+ev.size+'B · '+(ev.preview||'')+(ev.url?' · '+ev.url:'');
+      else detail=(ev.cmdLabel||('cmd='+ev.cmd))+' · sub='+ev.subCmd+' · '+ev.size+'B'+(ev.meta&&ev.meta.encrypt!=null?' · enc='+ev.meta.encrypt:'')+(ev.url?' · '+ev.url:'');
+    }
+    else if(ev.stage==='redux_action') detail=(ev.actionType||'')+(ev.convId?' · conv='+ev.convId:'')+(ev.msgId?' · msg='+ev.msgId:'');
+    else if(ev.stage==='http') detail=(ev.method||'GET')+' '+(ev.status||'?')+' · '+(ev.durationMs||0)+'ms · '+(ev.url||'');
+    else detail=JSON.stringify(ev).slice(0,220);
+    return '<div class="card"><div class="meta"><span class="stage '+esc(ev.stage)+'">'+esc(ev.stage)+'</span><span class="tag">'+esc(fmt(ev.at))+'</span></div><div class="txt" style="font-family:monospace;font-size:13px">'+esc(detail)+'</div></div>';
+  }).join('');
+}
 async function loadMedia(){
   const q=encodeURIComponent(document.getElementById('q').value||'');
   const j=await (await fetch('/api/media-cache?limit=200&kind='+mediaKind+'&q='+q)).json();
@@ -578,9 +705,9 @@ async function loadArchive(){
       \${ it.media ? ('<div style="margin-top:6px"><a href="'+ (it.media.startsWith('http')?it.media:('/'+it.media)) +'" target="_blank" style="color:var(--accent)">📎 Mở media đã lưu</a></div>') : '' }
     </div>\`).join('');
 }
-async function load(){ try{ if(tab==='recall') await loadRecall(); else if(tab==='archive') await loadArchive(); else await loadMedia(); }catch(e){} }
+async function load(){ try{ if(tab==='recall') await loadRecall(); else if(tab==='archive') await loadArchive(); else if(tab==='flow') await loadFlow(); else await loadMedia(); }catch(e){} }
 let dt=null; function debSearch(){ clearTimeout(dt); dt=setTimeout(doSearch,300); }
-function doSearch(){ if(tab==='archive') loadArchive(); else if(tab==='media') loadMedia(); }
+function doSearch(){ if(tab==='archive') loadArchive(); else if(tab==='flow') loadFlow(); else if(tab==='media') loadMedia(); }
 load(); setInterval(()=>{ if(document.getElementById('auto').checked && tab!=='media') load(); }, 4000);
 </script></body></html>`;
 
