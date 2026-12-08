@@ -170,6 +170,14 @@ def project_messages(payload) -> list[dict]:
                     }
                     if target_cli:
                         rec_data["cliMsgIds"] = [target_cli]
+                    if sender:
+                        rec_data["fromUid"] = sender
+                    dname = message.get("dName")
+                    if isinstance(dname, str) and dname.strip():
+                        rec_data["dName"] = dname[:256]
+                    sent_at = _normalize_timestamp(message.get("ts"))
+                    if sent_at is not None:
+                        rec_data["sentAt"] = sent_at
                     records.append({"kind": "recall", "at": observed_at, "data": rec_data})
                 continue
             msg_id = identifier(message.get("msgId"))
@@ -195,7 +203,7 @@ def project_messages(payload) -> list[dict]:
                         value = params.get(key)
                         if key not in media and isinstance(value, str) and len(value) <= 8192 and value.startswith("https://"):
                             media[key] = value
-                content = next((content.get(key) for key in ("text", "title", "caption", "description") if isinstance(content.get(key), str)), "")
+                content = next((content.get(key) for key in ("text", "title", "caption", "description") if isinstance(content.get(key), str) and content.get(key).strip()), "")
             if not isinstance(content, str) or (not content.strip() and not media):
                 continue
             kind = message.get("msgType", "webchat")
@@ -278,14 +286,24 @@ def project_messages(payload) -> list[dict]:
                 records.append({"kind": "conversation", "at": observed_at, "data": {
                     "conversationId": group_id, "convName": group_name, "isGroup": True,
                 }})
-            if "undo" in act or "recall" in act or "delete_everyone" in act:
+            if "undo" in act or "recall" in act or "delete_everyone" in act or "vanish" in act:
                 target = identifier(inner.get("globalMsgId") or inner.get("msgId") or item.get("globalMsgId"))
+                target_cli = identifier(inner.get("cliMsgId") or item.get("cliMsgId"))
                 conv = identifier(inner.get("groupId") or inner.get("destId") or item.get("idTo") or item.get("uidFrom"))
-                if target and conv:
-                    records.append({"kind": "recall", "at": observed_at, "data": {
-                        "type": "MITM_RECALL", "msgIds": [target], "conversationId": conv,
-                        "recallReason": "delete_everyone" if "delete_everyone" in act else "undo",
-                    }})
+                if (target or target_cli) and conv:
+                    ctrl_reason = "delete_everyone" if "delete_everyone" in act else "vanish" if "vanish" in act else "undo"
+                    ctrl_rec = {
+                        "type": "MITM_RECALL",
+                        "msgIds": [target] if target else [target_cli],
+                        "conversationId": conv,
+                        "recallReason": ctrl_reason,
+                    }
+                    if target_cli:
+                        ctrl_rec["cliMsgIds"] = [target_cli]
+                    actor = identifier(inner.get("sourceId") or inner.get("uidFrom") or item.get("uidFrom"))
+                    if actor:
+                        ctrl_rec["fromUid"] = actor
+                    records.append({"kind": "recall", "at": observed_at, "data": ctrl_rec})
             elif act and group_id:
                 actor = identifier(inner.get("sourceId") or inner.get("creatorId") or item.get("uidFrom")) or ""
                 records.append({"kind": "control", "at": observed_at, "data": {

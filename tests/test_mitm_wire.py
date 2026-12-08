@@ -164,6 +164,35 @@ class ObserverTests(unittest.IsolatedAsyncioTestCase):
             exported.append(observer.queue.get_nowait())
         self.assertTrue(any(r.get('kind') == 'msg' and r['data']['msgId'] == '777' for r in exported))
 
+        # 4. Non-JSON JavaScript CDN assets must NOT increment decodeErrors
+        js_flow = SimpleNamespace(
+            request=SimpleNamespace(host='res-zalo.zadn.vn', scheme='https'),
+            response=SimpleNamespace(raw_content=b'window.zaloBundle = function() { return 1; };', headers={'content-type': 'application/javascript; charset=utf-8'}),
+        )
+        await observer.response(js_flow)
+        self.assertEqual(observer.counts['decodeErrors'], 0)
+
+        # 5. Dict content with empty title falls through to description; MITM_RECALL preserves fromUid/dName/sentAt; control vanish
+        extra_recs = project_messages({
+            'data': {
+                'msgs': [
+                    {'msgId': '801', 'uidFrom': '12', 'idTo': '0', 'msgType': 'webchat', 'content': {'title': '', 'description': 'Fallback description'}},
+                    {'msgId': '802', 'uidFrom': '12', 'idTo': '0', 'dName': 'Alice', 'ts': '1796722646496', 'msgType': 'chat.undo', 'content': {'globalMsgId': '801'}},
+                ],
+                'controls': [
+                    {'controlId': 'c_v', 'content': {'act': 'vanish', 'data': json.dumps({'groupId': '99', 'cliMsgId': '9001', 'sourceId': '12'})}},
+                ],
+            }
+        })
+        msg801 = next(r['data'] for r in extra_recs if r['kind'] == 'msg' and r['data']['msgId'] == '801')
+        self.assertEqual(msg801['content'], 'Fallback description')
+        rec801 = next(r['data'] for r in extra_recs if r['kind'] == 'recall' and r['data']['msgIds'] == ['801'])
+        self.assertEqual(rec801['fromUid'], '12')
+        self.assertEqual(rec801['dName'], 'Alice')
+        self.assertEqual(rec801['sentAt'], 1796722646496)
+        rec_van = next(r['data'] for r in extra_recs if r['kind'] == 'recall' and r['data']['recallReason'] == 'vanish')
+        self.assertEqual(rec_van['cliMsgIds'], ['9001'])
+
 
 if __name__ == '__main__':
     unittest.main()

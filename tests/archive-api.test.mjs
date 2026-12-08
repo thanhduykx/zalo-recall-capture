@@ -13,14 +13,22 @@ test('real archive API retains recalled files after reload and filters group med
   for(const entry of await fs.readdir(repository)) if(/\.mjs$/.test(entry)||['hook.js','viewer.html'].includes(entry)) await fs.copyFile(new URL(entry,repository),path.join(directory,entry));
   await fs.mkdir(path.join(directory,'data','media'),{recursive:true});
   const ts=Date.parse('2026-12-06T08:00:00+07:00');
-  const records=[{msgId:'91',fromUid:'1',conversationId:'4',msgType:'chat.file',content:{title:'Tài liệu.pdf'},ts,mediaLocal:'media/91.pdf'},
-    {msgId:'92',fromUid:'2',conversationId:'5',content:'newer other chat',ts:ts+1000}];
+  const records=[{msgId:'91',cliMsgId:'9100',fromUid:'1',conversationId:'4',msgType:'chat.file',content:{title:'Tài liệu.pdf'},ts,mediaLocal:'media/91.pdf'},
+    {msgId:'92',fromUid:'2',conversationId:'5',content:'=HYPERLINK("http://evil","Click")',ts:ts+1000},
+    {msgId:'93',fromUid:'2',conversationId:'4',msgType:3,content:{href:'https://voice.zdn.vn/93.aac'},ts:ts-500,mediaLocal:'media/93.aac'}];
   await fs.writeFile(path.join(directory,'data','messages.jsonl'),records.map(record=>JSON.stringify(record)).join('\n'));
   await fs.writeFile(path.join(directory,'data','conversations.jsonl'),JSON.stringify({conversationId:'4',convName:'Nhóm lớp',isGroup:true})+'\n');
-  await fs.writeFile(path.join(directory,'data','recalls.jsonl'),JSON.stringify({at:ts+2000,type:'WIRE_RECALL',recallReason:'delete_everyone',conversationId:'4',msgIds:['91'],originals:[{msgId:'91',missing:true}]})+'\n');
+  await fs.writeFile(path.join(directory,'data','recalls.jsonl'),[
+    JSON.stringify({at:ts+2000,type:'WIRE_RECALL',recallReason:'delete_everyone',conversationId:'4',msgIds:['91'],originals:[{msgId:'91',missing:true}]}),
+    JSON.stringify({at:ts+2100,type:'WIRE_RECALL',recallReason:'undo',conversationId:'5',msgIds:['92'],originals:[{msgId:'92',missing:true}]}),
+  ].join('\n')+'\n');
   await fs.writeFile(path.join(directory,'data','reactions.jsonl'),JSON.stringify({at:ts+1500,targetMsgId:'91',conversationId:'4',isGroup:true,fromUid:'2',rIcon:'/-heart',rType:5,ts:ts+1500})+'\n');
-  await fs.writeFile(path.join(directory,'data','controls.jsonl'),JSON.stringify({at:ts+1800,act:'rename',conversationId:'4',convName:'Nhóm lớp',actorUid:'1',isGroup:true,ts:ts+1800})+'\n');
+  await fs.writeFile(path.join(directory,'data','controls.jsonl'),[
+    JSON.stringify({at:ts+1800,act:'rename',conversationId:'4',convName:'Nhóm lớp',actorUid:'1',isGroup:true,ts:ts+1800}),
+    JSON.stringify({at:ts+1900,act:'join',conversationId:'9',convName:'Nhóm khác',actorUid:'2',isGroup:true,ts:ts+1900}),
+  ].join('\n')+'\n');
   await fs.writeFile(path.join(directory,'data','media','91.pdf'),'%PDF-fixture-preserved');
+  await fs.writeFile(path.join(directory,'data','media','93.aac'),'ADTS-fixture-voice');
   const reservation=net.createServer(); reservation.listen(0,'127.0.0.1'); await once(reservation,'listening');
   const port=reservation.address().port; await new Promise(resolve=>reservation.close(resolve));
   let child;
@@ -36,19 +44,28 @@ test('real archive API retains recalled files after reload and filters group med
       assert(ready,'fixture agent starts');
       const search=await (await fetch(origin+'/api/search?q=Nh%C3%B3m&conversation=4&limit=1')).json();
       assert.equal(search.results.length,1); assert.equal(search.results[0].msgId,'91'); assert.equal(search.results[0].isGroup,true);
-      const recalled=await (await fetch(origin+'/api/recalled')).json();
+      const recalled=await (await fetch(origin+'/api/recalled?conversation=4')).json();
       assert.equal(recalled.recalls[0].items[0].mediaSaved,true);assert.equal(recalled.recalls[0].items[0].convName,'Nhóm lớp');
       assert.equal(recalled.recalls[0].recallReason,'delete_everyone');
       assert.equal(recalled.recalls[0].items[0].reactions[0].icon,'/-heart');
       const eventsRes=await (await fetch(origin+'/api/events?conversation=4')).json();
-      assert.equal(eventsRes.total,1);assert.equal(eventsRes.items[0].act,'rename');
+      assert.equal(eventsRes.total,1);assert.equal(eventsRes.items.length,1);assert.equal(eventsRes.items[0].act,'rename');
       const reactRes=await (await fetch(origin+'/api/reactions?msgId=91')).json();
       assert.equal(reactRes.items[0].reactions[0].count,1);
       const csvText=await (await fetch(origin+'/api/export?tab=recall&format=csv')).text();
       assert(csvText.includes('delete_everyone') && csvText.includes('Nhóm lớp'));
-      const jsonExp=await (await fetch(origin+'/api/export?tab=recall&format=json')).json();
-      assert.equal(jsonExp.count,1);assert.equal(jsonExp.items[0].recallReason,'delete_everyone');
+      assert(csvText.includes('"\'=HYPERLINK('),'CSV formula injection must be escaped with leading apostrophe');
+      const filteredJsonExp=await (await fetch(origin+'/api/export?tab=recall&format=json&conversation=4')).json();
+      assert.equal(filteredJsonExp.count,1);assert.equal(filteredJsonExp.items[0].recallReason,'delete_everyone');
+      // Verify /api/backup includes .aac voice files, reactions, and controls
+      const backupBuf=Buffer.from(await (await fetch(origin+'/api/backup')).arrayBuffer());
+      const {gunzipSync}=await import('node:zlib');
+      const backupText=gunzipSync(backupBuf).toString('utf8');
+      assert(backupText.includes('"name":"93.aac"'),'backup must include .aac voice attachments');
+      assert(backupText.includes('"kind":"reaction"'),'backup must include reactions');
+      assert(backupText.includes('"kind":"control"'),'backup must include controls');
       assert.equal(await (await fetch(origin+'/media/91.pdf')).text(),'%PDF-fixture-preserved');
+      assert.equal(await (await fetch(origin+'/media/93.aac')).text(),'ADTS-fixture-voice');
       const media=await (await fetch(origin+`/api/media-cache?conversation=4&from=${ts}&to=${ts}&kind=file`)).json();
       assert.equal(media.total,1);assert.equal(media.items[0].url,'media/91.pdf');assert.equal(media.items[0].convName,'Nhóm lớp');
       const exited=once(child,'exit');child.kill();await exited;child=null;

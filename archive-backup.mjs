@@ -7,13 +7,15 @@ import {createHash} from 'node:crypto';
 import {listFiles} from './archive-storage.mjs';
 
 const MAX_BYTES = 2 * 1024 ** 3;
-const validName = name => typeof name === 'string' && /^[\w-][\w.-]{0,179}$/.test(name) && !name.includes('..') && /\.(png|jpe?g|gif|webp|jxl|bmp|mp4|webm|mov|mp3|m4a|ogg|wav|pdf|docx?|xlsx?|pptx?|zip|rar|7z|txt|csv|bin)$/i.test(name);
+const validName = name => typeof name === 'string' && /^[\w-][\w.-]{0,179}$/.test(name) && !name.includes('..') && /\.(png|jpe?g|gif|webp|jxl|bmp|mp4|webm|mov|mp3|m4a|aac|amr|ogg|wav|pdf|docx?|xlsx?|pptx?|zip|rar|7z|txt|csv|bin)$/i.test(name);
 export function validBackupRecord(kind, value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   if (kind === 'message') return ((typeof value.msgId === 'string' && value.msgId.length > 0 && value.msgId.length <= 256) || (typeof value.msgId === 'number' && Number.isSafeInteger(value.msgId))) && (!value.mediaLocal || /^media\/[\w.-]+$/.test(value.mediaLocal));
   if (kind === 'recall') return typeof value.type === 'string' && Array.isArray(value.originals) && Array.isArray(value.msgIds) && value.originals.every(item=>item && typeof item === 'object') && value.msgIds.every(id=>typeof id === 'string' || typeof id === 'number');
   if (kind === 'conversation') return typeof value.conversationId === 'string';
   if (kind === 'seen') return typeof value.key === 'string' && value.key.length <= 4096;
+  if (kind === 'reaction') return (Boolean(value.targetMsgId) || Boolean(value.targetCliMsgId)) && typeof value.fromUid === 'string' && value.fromUid.length > 0 && value.fromUid.length <= 128 && (value.rIcon == null || (typeof value.rIcon === 'string' && value.rIcon.length <= 64));
+  if (kind === 'control') return typeof value.act === 'string' && value.act.length > 0 && value.act.length <= 64 && typeof value.conversationId === 'string' && value.conversationId.length <= 128;
   return false;
 }
 

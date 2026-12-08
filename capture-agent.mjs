@@ -167,7 +167,8 @@ async function saveAttachment(id,rec) {
 // ---------- in-memory state -------------------------------------------------
 const messages = new Map();   // msgId -> last captured record
 const msgIdByCliId = new Map(); // cliMsgId -> msgId (cross-index for multi-undo / E2EE / reactions)
-const reactionsByMsgId = new Map(); // msgId -> Map<fromUid, {fromUid, rIcon, rType, ts}>
+const reactionsByMsgId = new Map(); // msgId -> Map<fromUid, {fromUid, rIcon, rType, ts, conversationId, isGroup, targetCliMsgId}>
+const pendingReactionsByCliId = new Map(); // cliMsgId -> Map<fromUid, reactionRecord> (for reactions arriving before msg)
 const controls = [];          // bounded ring buffer of group/control events (max 1000)
 const recalls = [];           // list of { at, type, conversationId, msgIds, originals:[...] }
 const flows = [];             // bounded ring buffer of runtime flow events
@@ -251,7 +252,7 @@ function isRecallMsgType(record) {
   const mt = record.msgType;
   if (mt === 20 || mt === -27 || mt === -28) return true;
   const mtl = mt != null ? String(mt).toLowerCase() : '';
-  return ['chat.undo', 'chat.delete.everyone', 'chat.vanish'].includes(mtl);
+  return ['chat.undo', 'chat.delete.everyone', 'chat.delete', 'chat.vanish'].includes(mtl);
 }
 function isEmptyContent(c) {
   if (c == null) return true;
@@ -262,17 +263,72 @@ function isEmptyContent(c) {
   }
   return false;
 }
-function indexReaction(rec) {
-  const targetId = String(rec.targetMsgId || (rec.targetCliMsgId ? msgIdByCliId.get(String(rec.targetCliMsgId)) : '') || '');
-  if (!targetId) return;
-  let perMsg = reactionsByMsgId.get(targetId);
+function applyReactionToMap(store, key, rec) {
+  let perMsg = store.get(key);
   if (!perMsg) {
     perMsg = new Map();
-    reactionsByMsgId.set(targetId, perMsg);
+    store.set(key, perMsg);
   }
   const uid = String(rec.fromUid || '');
   if (!rec.rIcon && rec.rType === -1) perMsg.delete(uid);
-  else perMsg.set(uid, { fromUid: uid, rIcon: String(rec.rIcon || ''), rType: rec.rType ?? 0, ts: rec.ts || rec.at || Date.now() });
+  else perMsg.set(uid, {
+    fromUid: uid,
+    rIcon: String(rec.rIcon || ''),
+    rType: rec.rType ?? 0,
+    ts: rec.ts || rec.at || Date.now(),
+    conversationId: String(rec.conversationId || ''),
+    isGroup: rec.isGroup,
+    targetCliMsgId: rec.targetCliMsgId ? String(rec.targetCliMsgId) : '',
+  });
+}
+function indexReaction(rec) {
+  const targetId = String(rec.targetMsgId || (rec.targetCliMsgId ? msgIdByCliId.get(String(rec.targetCliMsgId)) : '') || '');
+  if (!targetId) {
+    if (rec.targetCliMsgId) {
+      const cli = String(rec.targetCliMsgId);
+      applyReactionToMap(pendingReactionsByCliId, cli, rec);
+      if (pendingReactionsByCliId.size > 2000) pendingReactionsByCliId.delete(pendingReactionsByCliId.keys().next().value);
+    }
+    return;
+  }
+  applyReactionToMap(reactionsByMsgId, targetId, rec);
+}
+function attachPendingReactions(cliMsgId, msgId) {
+  if (!cliMsgId || !msgId) return;
+  const pending = pendingReactionsByCliId.get(String(cliMsgId));
+  if (!pending) return;
+  pendingReactionsByCliId.delete(String(cliMsgId));
+  for (const r of pending.values()) {
+    applyReactionToMap(reactionsByMsgId, String(msgId), { ...r, targetMsgId: String(msgId) });
+  }
+}
+function allReactionRecords() {
+  const out = [];
+  for (const [targetMsgId, perMsg] of reactionsByMsgId) {
+    for (const r of perMsg.values()) {
+      out.push({ at: r.ts || Date.now(), targetMsgId, targetCliMsgId: r.targetCliMsgId || '', conversationId: r.conversationId || '', isGroup: r.isGroup, fromUid: r.fromUid, rIcon: r.rIcon, rType: r.rType, ts: r.ts });
+    }
+  }
+  for (const [targetCliMsgId, perMsg] of pendingReactionsByCliId) {
+    for (const r of perMsg.values()) {
+      out.push({ at: r.ts || Date.now(), targetMsgId: '', targetCliMsgId, conversationId: r.conversationId || '', isGroup: r.isGroup, fromUid: r.fromUid, rIcon: r.rIcon, rType: r.rType, ts: r.ts });
+    }
+  }
+  return out;
+}
+function comparableEditText(record) {
+  const raw = String(textOfMsg(record) || '').trim();
+  if (!raw || PLACEHOLDER_RE.test(raw)) return '';
+  if (raw.startsWith('{') && raw.endsWith('}')) {
+    try {
+      const obj = JSON.parse(raw);
+      if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+        const inner = ['text', 'caption', 'title', 'description'].map(k => obj[k]).find(v => typeof v === 'string' && v.trim());
+        return inner && !PLACEHOLDER_RE.test(inner) ? inner.trim() : '';
+      }
+    } catch {}
+  }
+  return raw;
 }
 function reactionsSummary(msgId) {
   const perMsg = reactionsByMsgId.get(String(msgId || ''));
@@ -325,15 +381,18 @@ function onControl(rec) {
 function onMessage(rec) {
   if (!rec || !rec.msgId) return;
   rec.msgId = String(rec.msgId);
-  if (rec.cliMsgId) msgIdByCliId.set(String(rec.cliMsgId), rec.msgId);
+  if (rec.cliMsgId) {
+    msgIdByCliId.set(String(rec.cliMsgId), rec.msgId);
+    attachPendingReactions(rec.cliMsgId, rec.msgId);
+  }
   noteConversation(rec);
   connection.capturedThisRun++;
   scheduleOriginalSeeds();
   noteName(rec.fromUid, rec.dName);
   const prev = messages.get(rec.msgId);
   const usable = record => !isRecallMsgType(record) && (!isEmptyContent(record.content) || !!mediaView(record).media);
-  const prevText = prev && usable(prev) ? String(textOfMsg(prev) || '').trim() : '';
-  const nextText = usable(rec) ? String(textOfMsg(rec) || '').trim() : '';
+  const prevText = prev && usable(prev) ? comparableEditText(prev) : '';
+  const nextText = usable(rec) ? comparableEditText(rec) : '';
   const merged = mergeCapturedOriginal(prev,{...rec,capturedAt:rec._at},usable);
   if (prevText && nextText && prevText !== nextText) {
     const history = Array.isArray(prev.editHistory) ? [...prev.editHistory] : [];
@@ -594,7 +653,7 @@ function recalledView() {
 
 function textOfMsg(m) {
   if (typeof m.content === "string") return m.content;
-  if (m.content && typeof m.content === "object") return m.content.title || m.content.text || m.content.caption || "";
+  if (m.content && typeof m.content === "object") return m.content.title || m.content.text || m.content.caption || m.content.description || "";
   const f = m.full || {};
   return f.message || f.content || f.body || "";
 }
@@ -681,14 +740,14 @@ async function managementRequest(req,res) {
   try {
     if(pathname==='/api/storage'){
       const [media,cache]=await Promise.all([listFiles(MEDIA_DIR),listFiles(PNG_CACHE)]);
-      const logs=await Promise.all([MESSAGES_LOG,RECALLS_LOG,CONVERSATIONS_LOG,seenPath].map(async filename=>{try{return (await fs.promises.stat(filename)).size;}catch{return 0;}}));
+      const logs=await Promise.all([MESSAGES_LOG,RECALLS_LOG,CONVERSATIONS_LOG,seenPath,REACTIONS_LOG,CONTROLS_LOG].map(async filename=>{try{return (await fs.promises.stat(filename)).size;}catch{return 0;}}));
       json(200,{mediaBytes:media.reduce((sum,file)=>sum+file.size,0),mediaFiles:media.length,cacheBytes:cache.reduce((sum,file)=>sum+file.size,0),recordBytes:logs.reduce((a,b)=>a+b,0),...storageSettings,invalidRecords,failedDownloads:[...downloadStates.values()].filter(state=>state==='failed').length});return true;
     }
     if(pathname==='/api/backup'){
       maintenanceOperation=true;ownsMaintenance=true;
       await Promise.all(writers.map(writer=>writer.flush()));
       res.writeHead(200,{'content-type':'application/gzip','content-disposition':'attachment; filename="zalo-recall-'+new Date().toISOString().slice(0,10)+'.zcap.gz"'});
-      await writeBackup(res,{message:[...messages.values()],recall:[...recalls],conversation:[...conversations].map(([conversationId,details])=>({conversationId,...details})),seen:[...seenRecalls].map(key=>({key}))},MEDIA_DIR);return true;
+      await writeBackup(res,{message:[...messages.values()],recall:[...recalls],conversation:[...conversations].map(([conversationId,details])=>({conversationId,...details})),seen:[...seenRecalls].map(key=>({key})),reaction:allReactionRecords(),control:[...controls]},MEDIA_DIR);return true;
     }
     if(pathname==='/api/restore'){
       maintenanceOperation=true;ownsMaintenance=true;let staged;
@@ -704,15 +763,24 @@ async function managementRequest(req,res) {
         }
         const remap=record=>{if(record.mediaLocal){if(remapped.has(record.mediaLocal))record.mediaLocal=remapped.get(record.mediaLocal);else if(!fs.existsSync(path.join(MEDIA_DIR,path.basename(record.mediaLocal))))delete record.mediaLocal;}return record;};
         const known=new Set(recalls.map(record=>JSON.stringify([record.type,record.at,record.conversationId,record.msgIds])));
+        const knownControls=new Set(controls.map(record=>JSON.stringify([record.act,record.at,record.conversationId,record.actorUid])));
         await readRecords(staged.recordPath,async({kind,value})=>{
           if(kind==='message'){
             remap(value);const id=String(value.msgId),existing=messages.get(id);
             const merged=existing?mergeCapturedOriginal(value,existing,record=>!isEmptyContent(record.content)||!!mediaView(record).media):value;
             if(existing?.mediaLocal && fs.existsSync(path.join(MEDIA_DIR,path.basename(existing.mediaLocal))))merged.mediaLocal=existing.mediaLocal;
-            messages.set(id,merged);noteName(merged.fromUid,merged.dName);noteConversation(merged);msgStream.write(JSON.stringify(merged)+'\n');if(merged.mediaLocal)downloadedMedia.add(id);
+            messages.set(id,merged);noteName(merged.fromUid,merged.dName);noteConversation(merged);
+            if(merged.cliMsgId){msgIdByCliId.set(String(merged.cliMsgId),id);attachPendingReactions(merged.cliMsgId,id);}
+            msgStream.write(JSON.stringify(merged)+'\n');if(merged.mediaLocal)downloadedMedia.add(id);
           } else if(kind==='conversation')noteConversation(value);
           else if(kind==='seen')await markRead([value.key]);
-          else if(kind==='recall'){
+          else if(kind==='reaction'){
+            indexReaction(value);reactionStream.write(JSON.stringify(value)+'\n');
+          } else if(kind==='control'){
+            if(value.conversationId && value.convName)noteConversation({conversationId:value.conversationId,convName:value.convName,isGroup:value.isGroup!==false});
+            const ckey=JSON.stringify([value.act,value.at,value.conversationId,value.actorUid]);
+            if(!knownControls.has(ckey)){knownControls.add(ckey);controls.push(value);if(controls.length>1000)controls.shift();controlStream.write(JSON.stringify(value)+'\n');}
+          } else if(kind==='recall'){
             value.originals.forEach(remap);const key=JSON.stringify([value.type,value.at,value.conversationId,value.msgIds]);
             if(!known.has(key)){known.add(key);recalls.push(value);value.msgIds.forEach(id=>recalledIds.add(String(id)));recallStream.write(JSON.stringify(value)+'\n');}
           }
@@ -735,7 +803,7 @@ async function managementRequest(req,res) {
       const record=messages.get(String(input.msgId));if(!record || !mediaView(record).media || record.mediaLocal)throw new Error('Không có tệp cần tải lại.');downloadMedia(record);json(202,{queued:true});
     } else if(pathname==='/api/storage/retry'){
       await Promise.all(writers.map(writer=>writer.flush()));
-      for(const [writer,records] of [[msgStream,messages.values()],[recallStream,recalls],[conversationStream,[...conversations].map(([conversationId,value])=>({conversationId,...value}))],[seenStream,[...seenRecalls].map(key=>({key}))]]){
+      for(const [writer,records] of [[msgStream,messages.values()],[recallStream,recalls],[conversationStream,[...conversations].map(([conversationId,value])=>({conversationId,...value}))],[seenStream,[...seenRecalls].map(key=>({key}))],[reactionStream,allReactionRecords()],[controlStream,controls]]){
         if(!writer.overflow)continue;
         for(const record of records){writer.write(JSON.stringify(record)+'\n');if(writer.pending.length>500)await writer.flush();}
         await writer.flush();writer.overflow=false;writeFailures.delete(writer.filename);
@@ -872,19 +940,26 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     const u = new URL(req.url, "http://x");
     const limit = boundedInteger(u.searchParams.get("limit"), 100, 500) || 100;
     const conv = u.searchParams.get("conversation") || "";
-    const filtered = (conv ? controls.filter(c => c.conversationId === conv) : controls).slice(-limit).reverse().map(c => ({
+    const matched = conv ? controls.filter(c => c.conversationId === conv) : controls;
+    const filtered = matched.slice(-limit).reverse().map(c => ({
       ...c,
       ...conversationView(c, conversations),
       actorName: nameOf(c.actorUid) || c.actorUid,
     }));
     res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
-    res.end(JSON.stringify({ total: controls.length, items: filtered }));
+    res.end(JSON.stringify({ total: matched.length, items: filtered }));
   } else if (req.url.startsWith("/api/reactions")) {
     const u = new URL(req.url, "http://x");
     const msgId = u.searchParams.get("msgId") || "";
+    const limit = boundedInteger(u.searchParams.get("limit"), 200, 500) || 200;
+    const formatReactRow = id => {
+      const m = messages.get(String(id));
+      const conv = m ? conversationView(m, conversations) : {};
+      return { msgId: id, convName: conv.convName || '', isGroup: conv.isGroup ?? null, text: m ? String(textOfMsg(m) || '').slice(0, 120) : '', reactions: reactionsSummary(id) || [] };
+    };
     const items = msgId
-      ? [{ msgId, reactions: reactionsSummary(msgId) || [] }]
-      : [...reactionsByMsgId.keys()].slice(-200).reverse().map(id => ({ msgId: id, reactions: reactionsSummary(id) || [] }));
+      ? [formatReactRow(msgId)]
+      : [...reactionsByMsgId.keys()].slice(-limit).reverse().map(formatReactRow);
     res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ total: reactionsByMsgId.size, items }));
   } else if (req.url.startsWith("/api/export")) {
@@ -892,20 +967,39 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     const tab = u.searchParams.get("tab") === "archive" ? "archive" : "recall";
     const format = u.searchParams.get("format") === "csv" ? "csv" : "json";
     const rows = tab === "archive"
-      ? searchArchive(u.searchParams.get("q") || "", 50000, new URLSearchParams(u.searchParams)).results
-      : recalledView().flatMap(ev => ev.items.map(item => ({
-          recallType: ev.type, recallReason: ev.recallReason || "undo", recalledAt: ev.at,
+      ? searchArchive(u.searchParams.get("q") || "", 50000, new URLSearchParams(u.searchParams)).results.map(item => ({
+          ...item,
+          reactions: (item.reactions || []).map(r => `${r.icon}x${r.count}`).join(" "),
+          editCount: Array.isArray(item.editHistory) ? item.editHistory.length : 0,
+        }))
+      : filterArchive(
+          recalledView().flatMap(ev => ev.items.map(item => ({
+            ...item, event: ev,
+            ts: u.searchParams.get("time") === "recall" ? (ev.type === "HISTORY_RECALL" ? null : ev.at) : item.ts,
+          }))),
+          u.searchParams
+        ).filter(item => {
+          const state = item.source === "sidebar" ? "preview" : item.recovered ? "recovered" : "missing";
+          return (!u.searchParams.get("state") || u.searchParams.get("state") === "all" || u.searchParams.get("state") === state)
+            && (u.searchParams.get("unread") !== "1" || !seenRecalls.has(item.recallKey));
+        }).map(item => ({
+          recallType: item.event.type, recallReason: item.event.recallReason || "undo", recalledAt: item.event.at,
           msgId: item.msgId || "", conversationId: item.conversationId || "", convName: item.convName || "",
           fromName: item.fromName || "", sentAt: item.ts || "", recovered: !!item.recovered,
           text: item.text || "", mediaKind: item.mediaKind || "", fileName: item.fileName || "",
           reactions: (item.reactions || []).map(r => `${r.icon}x${r.count}`).join(" "),
-        })));
+          editCount: Array.isArray(item.editHistory) ? item.editHistory.length : 0,
+        }));
     const stamp = new Date().toISOString().slice(0, 10);
     if (format === "csv") {
       const cols = tab === "archive"
-        ? ["msgId", "conversationId", "convName", "fromName", "ts", "recalled", "text", "mediaKind", "fileName"]
-        : ["recallType", "recallReason", "recalledAt", "msgId", "conversationId", "convName", "fromName", "sentAt", "recovered", "text", "mediaKind", "fileName", "reactions"];
-      const esc = v => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+        ? ["msgId", "conversationId", "convName", "fromName", "ts", "recalled", "text", "mediaKind", "fileName", "reactions", "editCount"]
+        : ["recallType", "recallReason", "recalledAt", "msgId", "conversationId", "convName", "fromName", "sentAt", "recovered", "text", "mediaKind", "fileName", "reactions", "editCount"];
+      const esc = v => {
+        const s = String(v ?? "");
+        const safe = /^[\s]*[=+\-@\t\r]/.test(s) ? "'" + s : s;
+        return '"' + safe.replace(/"/g, '""') + '"';
+      };
       const csv = "\uFEFF" + cols.join(",") + "\r\n" + rows.map(r => cols.map(c => esc(r[c])).join(",")).join("\r\n");
       res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="zalo-${tab}-${stamp}.csv"` });
       res.end(csv);
