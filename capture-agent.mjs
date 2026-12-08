@@ -82,6 +82,7 @@ if (TRANSPORT === 'pipe') {
 
 const MESSAGES_LOG = path.join(DATA_DIR, "messages.jsonl");
 const RECALLS_LOG = path.join(DATA_DIR, "recalls.jsonl");
+const FLOWS_LOG = path.join(DATA_DIR, "flows.jsonl");
 const MEDIA_DIR = path.join(DATA_DIR, "media");
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 const HOOK_SRC = fs.readFileSync(path.join(__dir, "hook.js"), "utf8");
@@ -164,6 +165,8 @@ async function saveAttachment(id,rec) {
 // ---------- in-memory state -------------------------------------------------
 const messages = new Map();   // msgId -> last captured record
 const recalls = [];           // list of { at, type, conversationId, msgIds, originals:[...] }
+const flows = [];             // bounded ring buffer of runtime flow events
+let lastDiagnostics = null;
 const seenActionTypes = new Set();
 const recalledIds = new Set(); // msgIds known to be recalled
 const conversations = new Map();
@@ -211,18 +214,20 @@ async function loadExisting() {
     if(!recallKeys.has(key)){recallKeys.add(key);recalls.push(record);record.msgIds.forEach(id=>recalledIds.add(String(id)));}return true;
   },invalid);
   await readRecords(seenPath,record=>{if(typeof record?.key!=='string')return false;seenRecalls.add(record.key);return true;},invalid);
+  await readRecords(FLOWS_LOG,record=>{if(!record || typeof record.stage!=='string')return false;flows.push(record);if(flows.length>500)flows.shift();return true;},invalid);
   for(const file of await listFiles(MEDIA_DIR)) mediaSizes.set(file.name,file.size);
-  log(`loaded ${messages.size} messages, ${recalls.length} recalls; skipped ${invalidRecords} damaged records`);
+  log(`loaded ${messages.size} messages, ${recalls.length} recalls, ${flows.length} flows; skipped ${invalidRecords} damaged records`);
 }
 const msgStream = makeWriter(MESSAGES_LOG);
 const recallStream = makeWriter(RECALLS_LOG);
 const conversationStream = makeWriter(CONVERSATIONS_LOG);
 const seenStream = makeWriter(seenPath);
-const writers = [msgStream,recallStream,conversationStream,seenStream];
+const flowStream = makeWriter(FLOWS_LOG);
+const writers = [msgStream,recallStream,conversationStream,seenStream,flowStream];
 function log(...a) { console.log(new Date().toISOString().slice(11, 19), ...a); }
 
 // ---------- record handlers -------------------------------------------------
-const PLACEHOLDER_RE = /^\s*[\[(]?(?:tin nhắn (?:đã (?:được )?)?|đã (?:được )?)?thu h[ồo]i[\])\s.]*$/i;
+const PLACEHOLDER_RE = /^\s*[\[(]?(?:(?:tin nhắn (?:đã (?:được |bị )?)?|đã (?:được |bị )?)?(?:thu h[ồo]i|x[oó]a)|(?:this |the )?message (?:was |has been )?(?:recalled|unsent|deleted)|you unsent a message|unsent a message)[\])\s.!]*$/i;
 function isEmptyContent(c) {
   if (c == null) return true;
   if (typeof c === "string") return c.trim() === "" || PLACEHOLDER_RE.test(c);
@@ -290,9 +295,19 @@ function handleRecord(obj) {
   if (kind === "msg") { data._at = at; onMessage(data); }
   else if (kind === "recall") { data._at = at; onRecall(data); }
   else if (kind === "conversation") {noteConversation(data);}
+  else if (kind === "flow") {
+    const entry = { at: at || Date.now(), ...data };
+    flows.push(entry);
+    if (flows.length > 500) flows.shift();
+    flowStream.write(JSON.stringify(entry) + "\n");
+  }
+  else if (kind === "diagnostics") {
+    lastDiagnostics = { at: at || Date.now(), ...data };
+    if (data?.zaloVersion && !connection.zaloVersion) connection.zaloVersion = String(data.zaloVersion).slice(0, 64);
+  }
   else if (kind === "action-type") { if (!seenActionTypes.has(data)) { seenActionTypes.add(data); } }
   else if (kind === "hook-status") {
-    if (data === 'msg-store-found' || data === 'installed-v3-overlay') connection.hookInstalled = true;
+    if (typeof data === 'string' && (data.startsWith('msg-store-found') || data.startsWith('installed-'))) connection.hookInstalled = true;
     log('hook:', ['msg-store-found','msg-store-not-found','installed-v3-overlay'].includes(data) ? data : 'status update');
   }
   else if (kind === "error") { log('hook reported an error'); }
@@ -735,9 +750,14 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
         streamLocalFile(fp,res);
       }
     } catch (e) { res.writeHead(500); res.end("Media could not be decoded"); }
+  } else if (req.url.startsWith("/api/flows")) {
+    const u = new URL(req.url, "http://x");
+    const limit = boundedInteger(u.searchParams.get("limit"), 200, 500) || 200;
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ total: flows.length, diagnostics: lastDiagnostics, flows: flows.slice(-limit).reverse() }));
   } else if (req.url.startsWith("/api/stats")) {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({revision:instanceId+':'+revision,seenRevision,unread:unreadCount(),storage:{state:writeFailures.size?'error':'ready',message:[...writeFailures.values()][0]||'',invalidRecords,pending:writers.reduce((sum,writer)=>sum+writer.pending.length,0)}, application:'zalo-recall-capture', repository:__dir, messages: messages.size, recalls: recalls.length, actionTypes: [...seenActionTypes].sort(), connection }));
+    res.end(JSON.stringify({revision:instanceId+':'+revision,seenRevision,unread:unreadCount(),storage:{state:writeFailures.size?'error':'ready',message:[...writeFailures.values()][0]||'',invalidRecords,pending:writers.reduce((sum,writer)=>sum+writer.pending.length,0)}, application:'zalo-recall-capture', repository:__dir, messages: messages.size, recalls: recalls.length, flows: flows.length, diagnostics: lastDiagnostics, actionTypes: [...seenActionTypes].sort(), connection }));
   } else {
     res.writeHead(404); res.end("not found");
   }
