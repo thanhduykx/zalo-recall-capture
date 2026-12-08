@@ -333,8 +333,12 @@ $('list').addEventListener('click',async event => {const readCard = event.target
 $('list').addEventListener('error',event => {if(event.target.tagName === 'IMG') {event.target.hidden = true; const note=event.target.closest('.message-media')?.querySelector('.media-unavailable'); if(note) note.hidden=false;}},true);
 let updateRequestToken=null, updating=false, updateCheck=0;
 async function updateRequest(endpoint,input={}) {
-  if(!updateRequestToken){const status=await readJson('/api/update/status',AbortSignal.timeout(8000)); updateRequestToken=status.token;}
-  const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-Zcap-Update-Token':updateRequestToken},body:JSON.stringify(input),signal:AbortSignal.timeout(60000)});
+  const send=async ()=>{
+    if(!updateRequestToken){const status=await readJson('/api/update/status',AbortSignal.timeout(8000)); updateRequestToken=status.token;}
+    return fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-Zcap-Update-Token':updateRequestToken},body:JSON.stringify(input),signal:AbortSignal.timeout(60000)});
+  };
+  let response=await send();
+  if(response.status===403){updateRequestToken=null;response=await send();}
   const payload=await response.json();if(!response.ok)throw new Error(payload.error || 'Chưa thực hiện được cập nhật.');return payload;
 }
 $('check-update').addEventListener('click',async()=>{
