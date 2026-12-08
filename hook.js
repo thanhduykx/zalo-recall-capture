@@ -1,5 +1,5 @@
 /*
- * hook.js (v11 — Version-Agnostic, Media/Sticker-Aware & Flow-Aware)
+ * hook.js (v12 — Full Zalo Protocol, Version-Agnostic, Media/Sticker-Aware & Flow-Aware)
  * Injected into Zalo's renderer main world via CDP.
  *
  * Combines v1.4.0 archive/media/conversation/inline-overlay fidelity with
@@ -12,7 +12,7 @@
   const BINDING = "__zcap";
   if (typeof window[BINDING] !== "function") return "no-binding";
 
-  const HOOK_VERSION = 11;
+  const HOOK_VERSION = 12;
   const send = (kind, data) => {
     try {
       window[BINDING](JSON.stringify({ kind, data, at: Date.now(), href: location.href }));
@@ -57,7 +57,7 @@
 
   // ---- version-agnostic field extractors ------------------------------------
   const PLACEHOLDER =
-    /^\s*[\[(]?(?:(?:tin nhắn (?:đã (?:được |bị )?)?|đã (?:được |bị )?)?(?:thu h[ồo]i|x[oó]a)|(?:this |the )?message (?:was |has been )?(?:recalled|unsent|deleted)|you unsent a message|unsent a message)[\])\s.!]*$/i;
+    /^\s*[\[(]?(?:(?:tin nhắn (?:đã (?:được |bị )?)?|đã (?:được |bị )?)?(?:thu h[ồo]i|x[oó]a(?:\s+bởi\s+[^.!]+)?|tự\s+x[oó]a)|(?:this |the )?message (?:was |has been )?(?:recalled|unsent|deleted(?:\s+by\s+[^.!]+)?)|you unsent a message|unsent a message)[\])\s.!]*$/i;
 
   function idOf(m) {
     if (!m || typeof m !== "object") return null;
@@ -118,11 +118,26 @@
   function isExplicitUndo(m) {
     if (!m || typeof m !== "object") return false;
     if (m.isUndo === true || m.isRecalled === true || m.recalled === true || m.undo === true) return true;
+    if (m.e2eeStatus === 3007) return true;
+    const mt = msgTypeOf(m);
+    const mtl = mt != null ? String(mt).toLowerCase() : "";
+    if (mt === -27 || mt === -28 || mtl === "chat.undo" || mtl === "chat.delete.everyone" || mtl === "chat.delete" || mtl === "chat.vanish") return true;
     const st = typeof m.status === "string" ? m.status.toLowerCase() : "";
     if (st === "recalled" || st === "undo" || st === "unsent" || st === "deleted") return true;
     const act = typeof m.action === "string" ? m.action.toLowerCase() : "";
-    if (act === "undo" || act === "recall" || act === "unsend") return true;
+    if (act === "undo" || act === "recall" || act === "unsend" || act === "delete_everyone") return true;
     return false;
+  }
+
+  function recallReasonOf(m) {
+    if (!m || typeof m !== "object") return "undo";
+    if (m.e2eeStatus === 3007) return "e2ee_undo";
+    const mt = msgTypeOf(m);
+    const mtl = mt != null ? String(mt).toLowerCase() : "";
+    if (mt === -27 || mtl === "chat.delete.everyone") return "delete_everyone";
+    if (mt === -28 || mtl === "chat.vanish") return "vanish";
+    if (mtl === "chat.delete") return "delete";
+    return "undo";
   }
 
   function asStr(c) {
@@ -493,9 +508,17 @@
   const prev = new Map();
   const convSig = new Map();
   const convPrevIds = new Map();
-  const learnedUndoTypes = new Set([20]);
+  const learnedUndoTypes = new Set([20, -27, -28, "chat.undo", "chat.delete.everyone", "chat.vanish"]);
 
   const originals = (window.__zcapOriginals = window.__zcapOriginals || new Map());
+  function mediaKindOfMsg(mt, c) {
+    const s = String(mt ?? "").toLowerCase();
+    if (["4", "13", "401", "402", "403", "404", "2502"].includes(s) || s.includes("sticker") || (c && c.catId != null)) return "sticker";
+    if (s === "3" || /voice|audio/.test(s)) return "audio";
+    if (s === "18" || /video/.test(s)) return "video";
+    if (["2", "5", "7", "11", "2503"].includes(s) || /photo|image|gif|doodle/.test(s)) return "image";
+    return "file";
+  }
   function rememberOriginal(m) {
     const id = idOf(m);
     if (!id) return;
@@ -508,7 +531,7 @@
     originals.set(id, {
       content: text || (previous && previous.content) || "",
       hasMedia: !!media || !!(previous && previous.hasMedia),
-      mediaKind: c && c.catId != null ? "sticker" : "image",
+      mediaKind: mediaKindOfMsg(mt, c),
       dName: displayNameOf(m),
       msgType: mt,
       fromUid: fromUidOf(m),
@@ -609,6 +632,7 @@
           } else if (typeIsUndo || explicitUndo) {
             send("recall", {
               type: "HISTORY_RECALL",
+              recallReason: recallReasonOf(m),
               msgIds: [id],
               conversationId: String(convId),
               sentAt: tsOf(m),
@@ -630,6 +654,7 @@
           }
           send("recall", {
             type: recallKind,
+            recallReason: recallReasonOf(m),
             msgIds: [id],
             conversationId: String(convId),
             newMsgType: mt,
@@ -948,7 +973,9 @@
       const id = msgIdOfUndoSpan(image);
       const loaded = id != null && loadedMessages.get(String(id));
       const content = loaded && contentOf(loaded.message);
-      if (!loaded || !(loaded.message.msgType === 2 || (content && content.catId != null))) continue;
+      const lmt = loaded && msgTypeOf(loaded.message);
+      const isImgOrSticker = [2, 4, 5, 7, 11, 13, 401, 402, 403, 404, 2502, 2503].includes(lmt) || /photo|sticker|gif/i.test(String(lmt || "")) || (content && content.catId != null);
+      if (!loaded || !isImgOrSticker) continue;
       if (renderedMedia.get(String(id)) === url) continue;
       renderedMedia.set(String(id), url);
       if (renderedMedia.size > 4000) renderedMedia.delete(renderedMedia.keys().next().value);
@@ -957,9 +984,23 @@
     }
   }
 
-  // ---- read-only runtime flow tracer (WS + HTTP + Redux actions) ------------
+  // ---- read-only runtime flow tracer (WS + HTTP + XHR + Redux actions) ------
   const observedWsCmds = new Set();
   const observedActions = new Set();
+  const ZALO_WS_CMD_NAMES = {
+    1: "AUTHEN_KEY_EXCHANGE", 2: "PING_HEARTBEAT", 4: "PING_ACTIVE",
+    501: "PUSH_MSG_1_1", 502: "PUSH_STATUS_1_1", 504: "CLEAR_UNREADS_1_1",
+    510: "PULL_MSG_1_1", 511: "PULL_MSG_GROUP", 513: "PULL_E2EE_MSG_1_1", 514: "PULL_E2EE_MSG_GROUP",
+    516: "E2EE_SESSION_OFFLINE", 518: "E2EE_OFFLINE_ACK_1_1", 519: "E2EE_OFFLINE_ACK_GROUP",
+    521: "PUSH_MSG_GROUP", 522: "PUSH_STATUS_GROUP", 524: "CLEAR_UNREADS_GROUP",
+    530: "PUSH_LIST_INTERACTIVE_FILE", 532: "VERIFY_MSG", 533: "HAS_MSG", 534: "PUSH_MISS_MSG",
+    537: "PULL_LIST_INTERACTIVE_FILE", 564: "E2EE_GET_KEY_ID", 570: "GET_MSG", 571: "PRELOAD",
+    575: "GET_STATUS_MSG", 576: "GET_STATUS_MSG_GROUP", 577: "GET_LAST_DELIVER_SEEN",
+    601: "CTRL_PUSH_CTRL", 602: "CTRL_ACTION", 603: "CTRL_PULL_CTRL", 604: "CTRL_PULL_VOIP",
+    610: "CTRL_PULL_REACT", 611: "CTRL_PULL_REACT_BIG_GR", 612: "CTRL_PUSH_REACT",
+    613: "CTRL_PUSH_CLEAR_REACT", 614: "CTRL_GET_LAST_SEEN_REACT",
+    620: "CLOUD_PUSH", 621: "CLOUD_NEED_VERIFY", 623: "CLOUD_DONE_MIGRATE",
+  };
 
   function parseZaloWsFrame(data) {
     try {
@@ -997,7 +1038,7 @@
         }
       }
       observedWsCmds.add(cmd);
-      return { kind: "zalo_bin", ver, cmd, subCmd, size: bytes.length, meta };
+      return { kind: "zalo_bin", ver, cmd, cmdName: ZALO_WS_CMD_NAMES[cmd] || ("CMD_" + cmd), subCmd, size: bytes.length, meta };
     } catch (_) {
       return null;
     }
@@ -1081,6 +1122,35 @@
             }
           } catch (_) {}
           return p;
+        };
+      }
+    } catch (_) {}
+
+    try {
+      if (typeof window.XMLHttpRequest === "function") {
+        const origOpen = window.XMLHttpRequest.prototype.open;
+        const origSendXhr = window.XMLHttpRequest.prototype.send;
+        window.XMLHttpRequest.prototype.open = function (method, url) {
+          try {
+            this.__zcapMethod = String(method || "GET").toUpperCase();
+            this.__zcapUrl = String(url || "").split("?")[0];
+          } catch (_) {}
+          return origOpen.apply(this, arguments);
+        };
+        window.XMLHttpRequest.prototype.send = function () {
+          try {
+            const cleanUrl = this.__zcapUrl || "";
+            if (/zalo|zing/i.test(cleanUrl)) {
+              const t0 = Date.now();
+              const method = this.__zcapMethod || "GET";
+              this.addEventListener("loadend", () => {
+                try {
+                  emitFlow("http", { method, url: cleanUrl, status: this.status || 0, durationMs: Date.now() - t0, via: "xhr" });
+                } catch (_) {}
+              }, { once: true });
+            }
+          } catch (_) {}
+          return origSendXhr.apply(this, arguments);
         };
       }
     } catch (_) {}

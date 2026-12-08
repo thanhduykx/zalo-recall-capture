@@ -4,24 +4,46 @@ import {gunzipSync,inflateSync,inflateRawSync} from 'node:zlib';
 import {timestampMs} from './message-time.mjs';
 const LIMIT=4*1024*1024;
 function json(bytes){return JSON.parse(Buffer.isBuffer(bytes)?bytes.toString('utf8'):bytes,(key,value,context)=>{
-  if(['msgId','uidFrom','idTo','globalMsgId'].includes(key)&&typeof value==='number') {
+  if(['msgId','uidFrom','idTo','globalMsgId','cliMsgId','gMsgID','cMsgID','groupId','destId','sourceId'].includes(key)&&typeof value==='number') {
     if(context?.source&&/^\d+$/.test(context.source))return context.source;
     if(!Number.isSafeInteger(value))throw new Error('Unsafe identifier');
   }return value;
 });}
 function inflate(raw){const options={maxOutputLength:LIMIT};if(raw[0]===31&&raw[1]===139)return gunzipSync(raw,options);if(raw.length>1&&(raw[0]&15)===8&&raw.readUInt16BE(0)%31===0)return inflateSync(raw,options);return inflateRawSync(raw,options);}
 const id=value=>typeof value==='string'&&/^\d{1,128}$/.test(value)?value:Number.isSafeInteger(value)&&value>=0?String(value):null;
+function recallReasonOf(message,contentObj){
+  const type=message?.msgType,tl=type!=null?String(type).toLowerCase():'';
+  if(message?.e2eeStatus===3007)return 'e2ee_undo';
+  if(type===-27||tl==='chat.delete.everyone')return 'delete_everyone';
+  if(type===-28||tl==='chat.vanish')return 'vanish';
+  if(tl==='chat.delete')return 'delete';
+  if(type===20||tl==='chat.undo')return 'undo';
+  if(contentObj&&'deleteMsg'in contentObj)return 'undo';
+  return null;
+}
 export function projectSocketMessages(payload,at=Date.now()) {
   const data=payload?.data||payload,records=[];
-  for(const [field,group]of [['msgs',false],['groupMsgs',true]]) {
+  for(const [field,group]of [['msgs',false],['groupMsgs',true],['pageMsgs',false]]) {
     const messages=data?.[field];if(!Array.isArray(messages)||messages.length>20000)continue;
     for(const message of messages) {
-      const sender=id(message?.uidFrom),recipient=id(message?.idTo),conversation=group||sender==='0'?recipient:sender;
-      if(!conversation)continue;
+      if(!message||typeof message!=='object')continue;
+      const sender=id(message.uidFrom),recipient=id(message.idTo);
       const content=message.content;
-      if(content&&typeof content==='object'&&'deleteMsg'in content){const target=id(content.globalMsgId);if(target)records.push({kind:'recall',at,data:{type:'WIRE_RECALL',msgIds:[target],conversationId:conversation,fromUid:sender,dName:typeof message.dName==='string'?message.dName.slice(0,256):undefined}});continue;}
+      let contentObj=content&&typeof content==='object'?content:null;
+      if(!contentObj&&typeof content==='string'&&content.startsWith('{')&&content.endsWith('}')){try{const p=json(content);if(p&&typeof p==='object')contentObj=p;}catch{}}
+      const destOverride=contentObj?id(contentObj.destId):null;
+      const conversation=destOverride&&destOverride!=='0'&&(!recipient||recipient==='0')?destOverride:(group||sender==='0'?recipient:sender);
+      if(!conversation)continue;
+      const reason=recallReasonOf(message,contentObj);
+      if(reason){
+        const target=id(contentObj?.globalMsgId||message.globalMsgId||contentObj?.msgId||message.msgId);
+        const targetCli=id(contentObj?.cliMsgId||message.cliMsgId);
+        if(target||targetCli)records.push({kind:'recall',at,data:{type:'WIRE_RECALL',recallReason:reason,msgIds:[target||targetCli],cliMsgIds:targetCli?[targetCli]:undefined,conversationId:conversation,fromUid:sender,dName:typeof message.dName==='string'?message.dName.slice(0,256):undefined}});
+        continue;
+      }
       const messageId=id(message.msgId),type=message.msgType||'webchat';
       if(!messageId||!sender||/signal|e2ee|pcloud/i.test(String(type)))continue;
+      const cliMsgId=id(message.cliMsgId);
       let normalized=typeof content==='string'?content.slice(0,4000):null,media={};
       if(content&&typeof content==='object'){
         normalized={};
@@ -30,9 +52,48 @@ export function projectSocketMessages(payload,at=Date.now()) {
         for(const source of [content,params,content.normal]) for(const key of ['oriUrl','hdUrl','normalUrl','url','stickerUrl','thumbUrl','thumb','href','fileUrl','downloadUrl'])if(typeof source?.[key]==='string'&&source[key].length<=8192&&source[key].startsWith('https://')&&!media[key])media[key]=source[key];
       }
       if(normalized==null)continue;
-      records.push({kind:'msg',at,data:{msgId:messageId,fromUid:sender,toUid:recipient||'0',conversationId:conversation,isGroup:group,convName:typeof message.groupName==='string'?message.groupName.slice(0,256):undefined,msgType:type,content:normalized,media:Object.keys(media).length?media:undefined,ts:timestampMs(message.ts),dName:typeof message.dName==='string'?message.dName.slice(0,256):''}});
+      records.push({kind:'msg',at,data:{msgId:messageId,cliMsgId:cliMsgId||undefined,fromUid:sender,toUid:recipient||'0',conversationId:conversation,isGroup:group,convName:typeof message.groupName==='string'?message.groupName.slice(0,256):undefined,msgType:type,content:normalized,media:Object.keys(media).length?media:undefined,ts:timestampMs(message.ts),dName:typeof message.dName==='string'?message.dName.slice(0,256):''}});
     }
-  }return records;
+  }
+  for(const [rkey,group] of [['reacts',false],['reactGroups',true]]){
+    const reacts=data?.[rkey];if(!Array.isArray(reacts)||reacts.length>5000)continue;
+    for(const item of reacts){
+      if(!item||typeof item!=='object')continue;
+      const sender=id(item.uidFrom),recipient=id(item.idTo),conversation=group||sender==='0'?recipient:sender;
+      if(!conversation||!sender)continue;
+      let rc=item.content;if(typeof rc==='string'){try{rc=json(rc);}catch{rc=null;}}
+      if(!rc||typeof rc!=='object')continue;
+      const rIcon=typeof rc.rIcon==='string'?rc.rIcon.slice(0,32):'',rType=Number.isSafeInteger(rc.rType)?rc.rType:0;
+      const targets=Array.isArray(rc.rMsg)?rc.rMsg:[];
+      for(const t of targets.slice(0,20)){
+        const targetMsgId=id(t?.gMsgID||t?.globalMsgId||t?.msgId),targetCliMsgId=id(t?.cMsgID||t?.cliMsgId);
+        if(!targetMsgId&&!targetCliMsgId)continue;
+        records.push({kind:'reaction',at,data:{targetMsgId:targetMsgId||'',targetCliMsgId:targetCliMsgId||'',conversationId:conversation,isGroup:group,fromUid:sender,rIcon,rType,ts:timestampMs(item.ts)}});
+      }
+    }
+  }
+  const controls=data?.controls;
+  if(Array.isArray(controls)&&controls.length<=5000){
+    for(const item of controls){
+      if(!item||typeof item!=='object')continue;
+      let cobj=item.content;if(typeof cobj==='string'&&cobj.startsWith('{')){try{cobj=json(cobj);}catch{cobj=null;}}
+      if(!cobj||typeof cobj!=='object')continue;
+      const act=String(cobj.act||cobj.action||'').slice(0,64).toLowerCase();
+      let inner=cobj.data;if(typeof inner==='string'&&inner.startsWith('{')){try{inner=json(inner);}catch{inner={};}}
+      inner=inner&&typeof inner==='object'?inner:{};
+      const groupId=id(inner.groupId||item.idTo);
+      const groupName=typeof inner.groupName==='string'?inner.groupName.trim().slice(0,256):'';
+      if(groupId&&groupName)records.push({kind:'conversation',at,data:{conversationId:groupId,convName:groupName,isGroup:true}});
+      if(/undo|recall|delete_everyone/.test(act)){
+        const target=id(inner.globalMsgId||inner.msgId||item.globalMsgId);
+        const conv=id(inner.groupId||inner.destId||item.idTo||item.uidFrom);
+        if(target&&conv)records.push({kind:'recall',at,data:{type:'WIRE_RECALL',recallReason:act.includes('delete_everyone')?'delete_everyone':'undo',msgIds:[target],conversationId:conv}});
+      }else if(act&&groupId){
+        records.push({kind:'control',at,data:{act,conversationId:groupId,convName:groupName,actorUid:id(inner.sourceId||inner.creatorId||item.uidFrom)||'',isGroup:true,ts:timestampMs(item.ts)||at}});
+      }
+    }
+  }
+  return records;
 }
 export class CdpMessageObserver {
   constructor(onRecord,onStatus=()=>{}){this.keys=new Map();this.onRecord=onRecord;this.onStatus=onStatus;this.counts={wireFrames:0,wireDecoded:0,wireSessionKeys:0};}
@@ -40,7 +101,7 @@ export class CdpMessageObserver {
     this.counts.wireFrames++;
     try{
       if(bytes.length<4||bytes.length>LIMIT||bytes[0]!==1)return;
-      const command=bytes.readUInt16LE(1),sub=bytes[3];if(command===2||bytes.length===4)return;
+      const command=bytes.readUInt16LE(1),sub=bytes[3];if(command===2||command===4||bytes.length===4)return;
       const envelope=json(bytes.subarray(4));
       if(command===1&&sub===1){const key=Buffer.from(envelope.key||'','base64');if(![16,32].includes(key.length))return;this.close(requestId);this.keys.set(requestId,key);this.counts.wireSessionKeys++;return;}
       const mode=envelope.encrypt;if(![0,1,2,3].includes(mode))return;

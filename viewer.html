@@ -24,7 +24,8 @@ dialog{color:var(--fg);background:var(--surface);border:1px solid var(--line);bo
 .conversation-label{font-size:12px;color:var(--accent);overflow-wrap:anywhere;margin-top:6px}.view-options{padding:0;margin:0 0 12px}.view-options summary{padding:5px 0}.filter-fields{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}.filter-fields label{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1 1 155px}.filter-fields input{width:100%;box-sizing:border-box}.cards.layout-grid{grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr))}.layout-compact .card{padding:10px 14px}.layout-compact .message{margin:7px 0}.layout-compact .message-media img{max-height:140px}.group-heading{font-size:15px;margin:20px 0 10px;overflow-wrap:anywhere}.media-caption{flex-wrap:wrap;overflow-wrap:anywhere}.media-context{padding:0 11px 10px;font-size:11px;overflow-wrap:anywhere}.grid.layout-list,.grid.layout-compact{grid-template-columns:1fr}.grid.layout-list .media-cell,.grid.layout-compact .media-cell{display:grid;grid-template-columns:100px minmax(0,1fr)}.grid.layout-compact .media-cell{grid-template-columns:60px minmax(0,1fr)}.message-links{display:grid;gap:5px;overflow-wrap:anywhere}.filter-error{color:var(--danger)}
 
 .section-meta{position:static;width:auto;height:auto;margin:0 0 12px;clip:auto;overflow:visible;white-space:normal}.storage-warning{color:var(--danger);border-color:var(--danger)}#image-dialog{width:min(1100px,96vw);max-width:96vw;padding:14px}#image-stage{overflow:auto;max-height:75vh;min-height:120px;text-align:center}#image-preview{max-width:100%;max-height:70vh;object-fit:contain;transform-origin:top left}#image-preview.zoomed{max-width:none;max-height:none;width:150%}.dialog-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:12px}.storage-actions{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.storage-actions a{padding:8px 12px;border:1px solid var(--line);border-radius:8px}#storage-dialog{width:560px;max-width:calc(100% - 24px);max-height:90vh;overflow:auto}.storage-summary{line-height:1.9}#new-items{margin-bottom:12px;position:sticky;top:12px;z-index:8}#storage-message{overflow-wrap:anywhere}.unread-toggle{display:flex;align-items:center;gap:6px}.top-actions{justify-content:flex-end}@media(max-width:700px){.topbar{flex-wrap:wrap}.top-actions{width:100%;justify-content:space-between}.storage-actions button{flex:1}.dialog-tools button{padding:6px 9px}}
-@media(max-width:700px){.top-actions{display:grid;grid-template-columns:1fr auto auto;gap:7px}.top-actions .auto{grid-row:1;grid-column:1;margin:0}#refresh{grid-row:1;grid-column:2}#theme{grid-row:1;grid-column:3}#open-storage{grid-row:2;grid-column:1 / 3}#check-update{grid-row:2;grid-column:3}}
+@media(max-width:700px){.top-actions{display:grid;grid-template-columns:1fr auto auto;gap:7px}.top-actions .auto{grid-row:1;grid-column:1;margin:0}#refresh{grid-row:1;grid-column:2}#theme{grid-row:1;grid-column:3}#open-storage{grid-row:2;grid-column:1 / 2}#open-activity{grid-row:2;grid-column:2 / 3}#check-update{grid-row:2;grid-column:3}}
+.reaction-row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 2px}.reaction-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:99px;font-size:11px;background:var(--soft);border:1px solid var(--line);color:var(--fg)}.edit-history{margin:6px 0 4px;padding-left:0;font-size:12px;color:var(--muted)}.edit-history ul{margin:6px 0 0;padding-left:18px}.edit-history li{margin:3px 0;white-space:pre-wrap;overflow-wrap:anywhere}#activity-dialog{width:min(680px,calc(100% - 24px));max-width:calc(100% - 24px);max-height:88vh;overflow:auto}.activity-list{display:grid;gap:8px;margin-top:10px}.activity-item{border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:12px;background:var(--soft)}.activity-item strong{color:var(--fg)}.activity-meta{color:var(--muted);font-size:11px;margin-top:2px}.activity-section{margin-top:14px}.activity-section h3{font-size:13px;margin:0 0 6px;color:var(--accent)}
 </style>
 </head>
 <body>
@@ -41,7 +42,7 @@ dialog{color:var(--fg);background:var(--surface);border:1px solid var(--line);bo
 </aside>
 <main class="workspace" id="content" tabindex="-1">
   <header class="topbar"><h1 id="section-title">Tin thu hồi</h1>
-  <div class="top-actions"><label class="auto"><input type="checkbox" id="auto" checked>Tự làm mới</label><button type="button" id="open-storage">Dung lượng &amp; sao lưu</button><button type="button" id="check-update" title="Kiểm tra và cài bản mới">Cập nhật</button><button type="button" id="refresh" aria-label="Làm mới" title="Làm mới">↻</button><button type="button" class="icon-button" id="theme" aria-label="Chuyển giao diện tối" title="Đổi sáng / tối">◐</button></div></header>
+  <div class="top-actions"><label class="auto"><input type="checkbox" id="auto" checked>Tự làm mới</label><button type="button" id="open-activity" title="Sự kiện nhóm, phản ứng và luồng API Zalo">Hoạt động</button><button type="button" id="open-storage">Dung lượng &amp; sao lưu</button><button type="button" id="check-update" title="Kiểm tra và cài bản mới">Cập nhật</button><button type="button" id="refresh" aria-label="Làm mới" title="Làm mới">↻</button><button type="button" class="icon-button" id="theme" aria-label="Chuyển giao diện tối" title="Đổi sáng / tối">◐</button></div></header>
   <section class="connection" id="connection" aria-label="Kết nối Zalo PC" data-state="waiting">
     <div class="connection-top"><div><div class="connection-title" id="connection-title" role="status"><span class="status-dot" aria-hidden="true"></span><span id="status-text">Đang kiểm tra kết nối…</span></div><p class="connection-description sr-only" id="connection-description">Đợi phản hồi từ agent cục bộ.</p></div><span class="badge" id="transport" hidden>Zalo PC</span></div>
     <details><summary>Chi tiết kết nối</summary><div class="diagnostics" id="diagnostics">Chưa có dữ liệu chẩn đoán.</div></details>
@@ -75,7 +76,8 @@ dialog{color:var(--fg);background:var(--surface);border:1px solid var(--line);bo
 </div>
 <dialog id="update-dialog" aria-labelledby="update-title"><h2 id="update-title">Cập nhật Zalo Recall</h2><p id="update-message" role="status">Đang kiểm tra bản mới…</p><p class="update-note">Dữ liệu tin nhắn được giữ lại. Nếu có bản mới, app tự tải, cài và mở lại kết nối Zalo.</p><div class="update-actions"><button type="button" id="close-update">Đóng</button></div></dialog>
 <dialog id="image-dialog" aria-label="Xem ảnh"><div class="dialog-tools"><button type="button" id="image-prev" aria-label="Ảnh trước">← Trước</button><span id="image-position" role="status"></span><button type="button" id="image-next" aria-label="Ảnh tiếp theo">Tiếp →</button><button type="button" id="image-zoom">Phóng to</button><button type="button" id="image-close">Đóng</button></div><div id="image-stage"><img id="image-preview" alt="Ảnh đang xem"></div><p id="image-error" role="alert" hidden>Không tải được ảnh. Link gốc có thể đã hết hạn.</p></dialog>
-<dialog id="storage-dialog" aria-labelledby="storage-title"><div class="dialog-tools"><h2 id="storage-title">Dung lượng &amp; sao lưu</h2><button type="button" id="storage-close">Đóng</button></div><div id="storage-summary" class="storage-summary"></div><p id="storage-message" role="status"></p><label>Giới hạn cache ảnh tạo lại (MiB)<input class="select" id="cache-limit" type="number" min="16" max="16384" step="1" value="512"></label><div class="storage-actions"><button type="button" id="save-cache-limit">Lưu giới hạn</button><button type="button" id="clean-cache">Dọn theo giới hạn</button><button type="button" id="clear-cache">Xóa cache ảnh tạo lại</button></div><p>Chỉ dọn ảnh xem trước do công cụ tạo. Tin nhắn, file đã lưu và cache gốc của Zalo được giữ lại.</p><div class="storage-actions"><a href="/api/backup" download id="backup-download">Tải bản sao lưu</a><button type="button" id="restore-select">Khôi phục từ bản sao lưu</button><input type="file" id="restore-file" accept=".gz,.zcap.gz" hidden></div><p>Bản sao lưu chứa tin nhắn và file đính kèm đã lưu, không chứa khóa hay cấu hình kết nối. Khôi phục nhập bổ sung và giữ bản gốc đang có. Giới hạn giải nén: 2 GiB.</p><div id="restore-confirm" hidden><p id="restore-name"></p><button type="button" class="primary" id="restore-apply">Nhập bản sao lưu đã chọn</button></div></dialog>
+<dialog id="storage-dialog" aria-labelledby="storage-title"><div class="dialog-tools"><h2 id="storage-title">Dung lượng &amp; sao lưu</h2><button type="button" id="storage-close">Đóng</button></div><div id="storage-summary" class="storage-summary"></div><p id="storage-message" role="status"></p><label>Giới hạn cache ảnh tạo lại (MiB)<input class="select" id="cache-limit" type="number" min="16" max="16384" step="1" value="512"></label><div class="storage-actions"><button type="button" id="save-cache-limit">Lưu giới hạn</button><button type="button" id="clean-cache">Dọn theo giới hạn</button><button type="button" id="clear-cache">Xóa cache ảnh tạo lại</button></div><p>Chỉ dọn ảnh xem trước do công cụ tạo. Tin nhắn, file đã lưu và cache gốc của Zalo được giữ lại.</p><div class="storage-actions"><a href="/api/backup" download id="backup-download">Tải bản sao lưu</a><a href="/api/export?tab=recall&amp;format=csv" download id="export-recall-csv">Xuất thu hồi (CSV)</a><a href="/api/export?tab=recall&amp;format=json" download id="export-recall-json">Xuất thu hồi (JSON)</a><a href="/api/export?tab=archive&amp;format=csv" download id="export-archive-csv">Xuất kho tin (CSV)</a><button type="button" id="restore-select">Khôi phục từ bản sao lưu</button><input type="file" id="restore-file" accept=".gz,.zcap.gz" hidden></div><p>Bản sao lưu chứa tin nhắn và file đính kèm đã lưu, không chứa khóa hay cấu hình kết nối. Khôi phục nhập bổ sung và giữ bản gốc đang có. Giới hạn giải nén: 2 GiB.</p><div id="restore-confirm" hidden><p id="restore-name"></p><button type="button" class="primary" id="restore-apply">Nhập bản sao lưu đã chọn</button></div></dialog>
+<dialog id="activity-dialog" aria-labelledby="activity-title"><div class="dialog-tools"><h2 id="activity-title">Hoạt động &amp; Giao thức Zalo</h2><button type="button" id="activity-refresh">Làm mới</button><button type="button" id="activity-close">Đóng</button></div><p id="activity-summary" class="update-note">Đang tải…</p><div class="activity-section"><h3>Sự kiện nhóm &amp; điều khiển (WS 601/603)</h3><div id="activity-events" class="activity-list"></div></div><div class="activity-section"><h3>Luồng giao thức gần đây (WS / HTTP / Redux)</h3><div id="activity-flows" class="activity-list"></div></div></dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <script>
 'use strict';
@@ -129,6 +131,8 @@ function showConnection(stats) {
   const diagnostics = [['Phương thức',method],['Phiên bản',connection.zaloVersion || 'Chưa rõ']];
   if(connection.transport === 'mitm') diagnostics.push(['HTTPS',number(connection.httpsResponses)],['Gói đã giải mã',number(connection.decodedFrames)],['Lỗi giải mã',number(connection.decodeErrors)]);
   else diagnostics.push(['Hook kho tin',connection.hookInstalled ? 'Đã cài' : 'Đang chờ'],['Thu hồi trong lịch sử',number(connection.historyRecallsObserved)]);
+  if(stats.reactions) diagnostics.push(['Phản ứng',number(stats.reactions)]);
+  if(stats.controls) diagnostics.push(['Sự kiện nhóm',number(stats.controls)]);
   $('diagnostics').innerHTML = diagnostics.map(([label,value]) => '<span>'+escapeHtml(label)+': <strong>'+escapeHtml(value)+'</strong></span>').join('');
 }
 function rowState(item) {return item.source === 'sidebar' ? 'preview' : item.recovered ? 'recovered' : 'missing';}
@@ -140,6 +144,24 @@ function cardTime(item,event) {
     return sent ? 'Tin cũ · Gửi '+formatDate(sent) : 'Tin cũ · Chưa rõ thời gian';
   }
   return 'Ghi nhận thu hồi '+formatDate(event.at);
+}
+const REACTION_EMOJI = {'/-heart':'❤️','/-strong':'👍',':>':'😂','o:-)':'😮',':((':'😢',':-h':'😡','/-ok':'👌','/-rose':'🌹','/-thanks':'🙏','/-li':'👍'};
+function renderReactions(item) {
+  if (!Array.isArray(item.reactions) || !item.reactions.length) return '';
+  return '<div class="reaction-row">' + item.reactions.map(r => {
+    const icon = REACTION_EMOJI[r.icon] || r.icon || '👍';
+    const tip = Array.isArray(r.users) && r.users.length ? r.users.join(', ') : '';
+    return '<span class="reaction-chip" title="'+escapeHtml(tip)+'">'+escapeHtml(icon)+' '+number(r.count)+'</span>';
+  }).join('') + '</div>';
+}
+function renderEditHistory(item) {
+  if (!Array.isArray(item.editHistory) || !item.editHistory.length) return '';
+  return '<details class="edit-history"><summary>Đã chỉnh sửa ('+item.editHistory.length+' bản trước)</summary><ul>'+item.editHistory.map(e => '<li><strong>'+escapeHtml(formatDate(e.at))+':</strong> '+escapeHtml(e.content)+'</li>').join('')+'</ul></details>';
+}
+function recallReasonBadge(item, event) {
+  const reason = item.recallReason || event?.recallReason;
+  const label = {delete_everyone:'Admin xóa',vanish:'Tự xóa',e2ee_undo:'E2EE',delete:'Đã xóa'}[reason];
+  return label ? '<span class="badge warn">'+escapeHtml(label)+'</span>' : '';
 }
 function card(item, event, index, archive) {
   const state = archive ? (item.recalled ? 'recovered' : 'saved') : rowState(item); const name = item.fromName || item.from || item.fromUid || 'Chưa rõ người gửi';
@@ -153,8 +175,8 @@ function card(item, event, index, archive) {
   const unread = !!event && !seenRecalls.has(key);
   const readButton = unread ? '<button type="button" class="new-badge" data-read="'+escapeHtml(key)+'" aria-label="Đánh dấu tin đã xem">Mới</button>' : '';
   return `<article class="card ${state === 'missing' ? 'missing-card ' : ''}${unread ? 'unread-card' : ''}" data-msg-id="${escapeHtml(item.msgId||'')}" ${key ? 'data-recall-key="'+escapeHtml(key)+'"' : ''}>
-    <div class="card-top"><div class="sender"><span class="avatar" aria-hidden="true">${escapeHtml(Array.from(String(name))[0] || '?')}</span><div><strong>${escapeHtml(name)}</strong><div class="time">${escapeHtml(cardTime(item,event))}</div></div></div><div class="card-badges">${readButton}<span class="badge ${state === 'recovered' ? 'good' : state === 'missing' ? 'warn' : 'preview'}">${badge}</span></div></div>
-    <div class="conversation-label">${escapeHtml(conversationLabel(item,event))}</div>${body}${renderMessageMedia(item,media)}${downloadStatus(item)}${renderLinks(item)}<div class="card-bottom"><span title="${escapeHtml(origin)}">${state === 'preview' ? 'Bản xem trước có thể bị cắt ngắn.' : ''}</span>${copy}</div></article>`;
+    <div class="card-top"><div class="sender"><span class="avatar" aria-hidden="true">${escapeHtml(Array.from(String(name))[0] || '?')}</span><div><strong>${escapeHtml(name)}</strong><div class="time">${escapeHtml(cardTime(item,event))}</div></div></div><div class="card-badges">${readButton}${recallReasonBadge(item,event)}<span class="badge ${state === 'recovered' ? 'good' : state === 'missing' ? 'warn' : 'preview'}">${badge}</span></div></div>
+    <div class="conversation-label">${escapeHtml(conversationLabel(item,event))}</div>${body}${renderEditHistory(item)}${renderMessageMedia(item,media)}${downloadStatus(item)}${renderLinks(item)}${renderReactions(item)}<div class="card-bottom"><span title="${escapeHtml(origin)}">${state === 'preview' ? 'Bản xem trước có thể bị cắt ngắn.' : ''}</span>${copy}</div></article>`;
 }
 function downloadStatus(item){
   const status=item.downloadState;const title={queued:'Đang chờ tải tệp',downloading:'Đang tải tệp…',failed:'Tải tệp thất bại'}[status];
@@ -364,6 +386,29 @@ $('restore-file').onchange=()=>{const file=$('restore-file').files[0];$('restore
 $('restore-apply').onclick=async()=>{const file=$('restore-file').files[0];if(!file)return;const button=$('restore-apply');button.disabled=true;$('storage-close').disabled=true;$('storage-message').textContent='Đang kiểm tra và nhập bản sao lưu…';
 try{if(!updateRequestToken){const status=await readJson('/api/update/status',AbortSignal.timeout(8000));updateRequestToken=status.token;}const response=await fetch('/api/restore',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Zcap-Update-Token':updateRequestToken},body:file,signal:AbortSignal.timeout(600000)});const answer=await response.json();if(!response.ok)throw new Error(answer.error||'Khôi phục chưa hoàn tất.');$('restore-confirm').hidden=true;$('restore-file').value='';$('storage-message').textContent='Đã nhập '+number(answer.restored)+' bản ghi.';await storageInfo();await load();}catch(error){$('storage-message').textContent=error.message;}finally{button.disabled=false;$('storage-close').disabled=false;}};
 $('storage-dialog').addEventListener('cancel',event=>{if($('restore-apply').disabled)event.preventDefault();});
+async function loadActivity() {
+  $('activity-summary').textContent = 'Đang tải sự kiện và luồng giao thức…';
+  try {
+    const [evData, flData] = await Promise.all([
+      readJson('/api/events?limit=50', AbortSignal.timeout(8000)).catch(() => ({total:0,items:[]})),
+      readJson('/api/flows?limit=50', AbortSignal.timeout(8000)).catch(() => ({total:0,flows:[],diagnostics:null})),
+    ]);
+    const diag = flData.diagnostics;
+    const cmds = diag?.wsCmds?.length ? ' · WS cmds: ' + diag.wsCmds.join(', ') : '';
+    const hookVer = diag?.hookVersion ? 'Hook v' + diag.hookVersion + ' (' + (diag.discoveredPath || 'auto') + ')' : 'Chế độ socket';
+    $('activity-summary').textContent = hookVer + ' · Sự kiện nhóm: ' + number(evData.total) + ' · Luồng: ' + number(flData.total) + cmds;
+    const actLabels = {join:'Tham gia nhóm',leave:'Rời nhóm',kick:'Mời ra khỏi nhóm',update:'Cập nhật nhóm',rename:'Đổi tên nhóm',pin:'Ghim tin nhắn',unpin:'Bỏ ghim'};
+    $('activity-events').innerHTML = evData.items.length
+      ? evData.items.map(e => '<div class="activity-item"><strong>'+escapeHtml(actLabels[e.act] || e.act)+'</strong> · '+escapeHtml(conversationLabel(e))+'<div class="activity-meta">'+escapeHtml(e.actorName ? 'Bởi: '+e.actorName+' · ' : '')+escapeHtml(formatDate(e.ts || e.at))+'</div></div>').join('')
+      : '<p class="update-note">Chưa có sự kiện nhóm nào được ghi nhận.</p>';
+    $('activity-flows').innerHTML = flData.flows.length
+      ? flData.flows.slice(0, 30).map(f => '<div class="activity-item"><strong>'+escapeHtml(f.stage)+(f.cmdName?' · '+escapeHtml(f.cmdName)+' ('+escapeHtml(f.cmd)+')':f.actionType?' · '+escapeHtml(f.actionType):f.url?' · '+escapeHtml(f.method||'')+' '+escapeHtml(f.url):'')+'</strong><div class="activity-meta">'+escapeHtml(formatDate(f.at))+(f.size?' · '+number(f.size)+' B':'')+(f.status?' · HTTP '+escapeHtml(f.status):'')+'</div></div>').join('')
+      : '<p class="update-note">Chưa có luồng giao thức nào được ghi nhận.</p>';
+  } catch { $('activity-summary').textContent = 'Không tải được dữ liệu hoạt động.'; }
+}
+$('open-activity').onclick = () => { $('activity-dialog').showModal(); loadActivity(); };
+$('activity-refresh').onclick = () => loadActivity();
+$('activity-close').onclick = () => $('activity-dialog').close();
 loadConversations().finally(()=>setTab(labels[preferences.tab]?preferences.tab:'recall'));
 setInterval(()=>{if($('auto').checked && !document.hidden)load({automatic:true});},4000);
 </script>

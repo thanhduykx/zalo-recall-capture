@@ -8,16 +8,23 @@ const STATUS_FIELDS = ['httpsResponses', 'websocketConnections', 'websocketFrame
 export const ZALO_HOST_PATTERN = '(^|\\.)(zalo\\.me|zaloapp\\.com|zadn\\.vn|zdn\\.vn|mdchat\\.me|pchat\\.vn|flchat\\.vn|z-cdn\\.me):[0-9]+$';
 
 export function validateMitmRecord(record) {
-  if (!record || !['msg', 'recall'].includes(record.kind) || !record.data || typeof record.data !== 'object') return false;
+  if (!record || !['msg', 'recall', 'conversation', 'reaction', 'control'].includes(record.kind) || !record.data || typeof record.data !== 'object') return false;
   const identifier = value => typeof value === 'string' && /^\d{1,128}$/.test(value);
   if (record.data.media != null && (typeof record.data.media !== 'object' || Array.isArray(record.data.media) || Object.entries(record.data.media).some(([key,value]) => !['oriUrl','hdUrl','normalUrl','url','stickerUrl','thumbUrl','thumb','href','fileUrl','downloadUrl'].includes(key) || typeof value !== 'string' || value.length > 8192 || !value.startsWith('https://')))) return false;
   if (!Number.isSafeInteger(record.at) || record.at < 0 || record.at > 4102444800000 || !identifier(record.data.conversationId)) return false;
   if (record.kind === 'msg') return identifier(record.data.msgId) && identifier(record.data.fromUid) && identifier(record.data.toUid) &&
+    (record.data.cliMsgId == null || identifier(record.data.cliMsgId)) &&
+    (record.data.isGroup == null || typeof record.data.isGroup === 'boolean') &&
+    (record.data.convName == null || (typeof record.data.convName === 'string' && record.data.convName.length <= 512)) &&
+    (record.data.fileName == null || (typeof record.data.fileName === 'string' && record.data.fileName.length <= 512)) &&
     typeof record.data.content === 'string' && record.data.content.length <= 8000 &&
     (record.data.ts === null || (Number.isSafeInteger(record.data.ts) && record.data.ts >= 0 && record.data.ts <= 4102444800000)) &&
     typeof record.data.dName === 'string' && record.data.dName.length <= 512 &&
     ((typeof record.data.msgType === 'string' && record.data.msgType.length <= 128) || Number.isSafeInteger(record.data.msgType));
-  return record.data.type === 'MITM_RECALL' && Array.isArray(record.data.msgIds) && record.data.msgIds.length > 0 && record.data.msgIds.length <= 100 && record.data.msgIds.every(identifier);
+  if (record.kind === 'conversation') return typeof record.data.convName === 'string' && record.data.convName.length > 0 && record.data.convName.length <= 512 && (record.data.isGroup == null || typeof record.data.isGroup === 'boolean');
+  if (record.kind === 'reaction') return identifier(record.data.fromUid) && ((record.data.targetMsgId && identifier(record.data.targetMsgId)) || (record.data.targetCliMsgId && identifier(record.data.targetCliMsgId))) && typeof record.data.rIcon === 'string' && record.data.rIcon.length <= 64 && Number.isSafeInteger(record.data.rType);
+  if (record.kind === 'control') return typeof record.data.act === 'string' && record.data.act.length > 0 && record.data.act.length <= 64 && (record.data.convName == null || (typeof record.data.convName === 'string' && record.data.convName.length <= 512)) && (!record.data.actorUid || identifier(record.data.actorUid));
+  return record.data.type === 'MITM_RECALL' && Array.isArray(record.data.msgIds) && record.data.msgIds.length > 0 && record.data.msgIds.length <= 100 && record.data.msgIds.every(identifier) && (record.data.cliMsgIds == null || (Array.isArray(record.data.cliMsgIds) && record.data.cliMsgIds.length <= 100 && record.data.cliMsgIds.every(identifier))) && (record.data.recallReason == null || (typeof record.data.recallReason === 'string' && record.data.recallReason.length <= 32));
 }
 
 export class MitmTransport {
@@ -69,7 +76,14 @@ export class MitmTransport {
             if (!ready) { ready = true; clearTimeout(timer); resolve(ca); }
           } else if (validateMitmRecord(record)) {
             // Only the normalized whitelist crosses into the archive, never raw envelopes.
-            const fields = record.kind === 'msg' ? ['msgId', 'fromUid', 'toUid', 'conversationId', 'msgType', 'content', 'ts', 'dName','media'] : ['type', 'msgIds', 'conversationId'];
+            const fieldMap = {
+              msg: ['msgId', 'cliMsgId', 'fromUid', 'toUid', 'conversationId', 'isGroup', 'convName', 'fileName', 'msgType', 'content', 'ts', 'dName', 'media'],
+              recall: ['type', 'msgIds', 'cliMsgIds', 'conversationId', 'recallReason'],
+              conversation: ['conversationId', 'convName', 'isGroup'],
+              reaction: ['targetMsgId', 'targetCliMsgId', 'conversationId', 'isGroup', 'fromUid', 'rIcon', 'rType', 'ts'],
+              control: ['act', 'conversationId', 'convName', 'actorUid', 'isGroup', 'ts'],
+            };
+            const fields = fieldMap[record.kind] || [];
             this.onRecord({ kind: record.kind, at: record.at, data: Object.fromEntries(fields.filter(field => Object.hasOwn(record.data, field)).map(field => [field, record.data[field]])) });
           }
         }

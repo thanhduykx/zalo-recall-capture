@@ -83,6 +83,8 @@ if (TRANSPORT === 'pipe') {
 const MESSAGES_LOG = path.join(DATA_DIR, "messages.jsonl");
 const RECALLS_LOG = path.join(DATA_DIR, "recalls.jsonl");
 const FLOWS_LOG = path.join(DATA_DIR, "flows.jsonl");
+const REACTIONS_LOG = path.join(DATA_DIR, "reactions.jsonl");
+const CONTROLS_LOG = path.join(DATA_DIR, "controls.jsonl");
 const MEDIA_DIR = path.join(DATA_DIR, "media");
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 const HOOK_SRC = fs.readFileSync(path.join(__dir, "hook.js"), "utf8");
@@ -125,7 +127,7 @@ function safeCachePath(rel) {
   if (!fp.startsWith(path.resolve(MEDIA_CACHE_ROOT) + path.sep)) return null;
   return fp;
 }
-const CTYPE = { ".pdf":"application/pdf", ".mp3":"audio/mpeg", ".m4a":"audio/mp4", ".ogg":"audio/ogg", ".wav":"audio/wav", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime" };
+const CTYPE = { ".pdf":"application/pdf", ".mp3":"audio/mpeg", ".m4a":"audio/mp4", ".aac":"audio/aac", ".amr":"audio/amr", ".ogg":"audio/ogg", ".wav":"audio/wav", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp", ".svg": "image/svg+xml", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime" };
 
 function extOf(url, ctype) {
   const m = (url.split("?")[0].match(/\.([a-z0-9]{2,5})$/i) || [])[1];
@@ -164,6 +166,9 @@ async function saveAttachment(id,rec) {
 
 // ---------- in-memory state -------------------------------------------------
 const messages = new Map();   // msgId -> last captured record
+const msgIdByCliId = new Map(); // cliMsgId -> msgId (cross-index for multi-undo / E2EE / reactions)
+const reactionsByMsgId = new Map(); // msgId -> Map<fromUid, {fromUid, rIcon, rType, ts}>
+const controls = [];          // bounded ring buffer of group/control events (max 1000)
 const recalls = [];           // list of { at, type, conversationId, msgIds, originals:[...] }
 const flows = [];             // bounded ring buffer of runtime flow events
 let lastDiagnostics = null;
@@ -204,8 +209,18 @@ async function loadExisting() {
   await readRecords(CONVERSATIONS_LOG,record=>{if(!record || typeof record.conversationId!=='string')return false;noteConversation(record,false);return true;},invalid);
   await readRecords(MESSAGES_LOG,record=>{
     if(!record || !record.msgId)return false;
-    messages.set(String(record.msgId),record);noteConversation({...record,...conversations.get(String(record.conversationId))},false);noteName(record.fromUid,record.dName);
-    if(record.mediaLocal)downloadedMedia.add(String(record.msgId));return true;
+    const mid = String(record.msgId);
+    messages.set(mid,record);noteConversation({...record,...conversations.get(String(record.conversationId))},false);noteName(record.fromUid,record.dName);
+    if(record.cliMsgId)msgIdByCliId.set(String(record.cliMsgId),mid);
+    if(record.mediaLocal)downloadedMedia.add(mid);return true;
+  },invalid);
+  await readRecords(REACTIONS_LOG,record=>{
+    if(!record || (!record.targetMsgId && !record.targetCliMsgId) || !record.fromUid)return false;
+    indexReaction(record);return true;
+  },invalid);
+  await readRecords(CONTROLS_LOG,record=>{
+    if(!record || typeof record.act!=='string')return false;
+    controls.push(record);if(controls.length>1000)controls.shift();return true;
   },invalid);
   const recallKeys = new Set();
   await readRecords(RECALLS_LOG,record=>{
@@ -223,11 +238,21 @@ const recallStream = makeWriter(RECALLS_LOG);
 const conversationStream = makeWriter(CONVERSATIONS_LOG);
 const seenStream = makeWriter(seenPath);
 const flowStream = makeWriter(FLOWS_LOG);
-const writers = [msgStream,recallStream,conversationStream,seenStream,flowStream];
+const reactionStream = makeWriter(REACTIONS_LOG);
+const controlStream = makeWriter(CONTROLS_LOG);
+const writers = [msgStream,recallStream,conversationStream,seenStream,flowStream,reactionStream,controlStream];
 function log(...a) { console.log(new Date().toISOString().slice(11, 19), ...a); }
 
 // ---------- record handlers -------------------------------------------------
-const PLACEHOLDER_RE = /^\s*[\[(]?(?:(?:tin nhắn (?:đã (?:được |bị )?)?|đã (?:được |bị )?)?(?:thu h[ồo]i|x[oó]a)|(?:this |the )?message (?:was |has been )?(?:recalled|unsent|deleted)|you unsent a message|unsent a message)[\])\s.!]*$/i;
+const PLACEHOLDER_RE = /^\s*[\[(]?(?:(?:tin nhắn (?:đã (?:được |bị )?)?|đã (?:được |bị )?)?(?:thu h[ồo]i|x[oó]a(?:\s+bởi\s+[^.!]+)?|tự\s+x[oó]a)|(?:this |the )?message (?:was |has been )?(?:recalled|unsent|deleted(?:\s+by\s+[^.!]+)?)|you unsent a message|unsent a message)[\])\s.!]*$/i;
+function isRecallMsgType(record) {
+  if (!record || typeof record !== 'object') return false;
+  if (record.e2eeStatus === 3007) return true;
+  const mt = record.msgType;
+  if (mt === 20 || mt === -27 || mt === -28) return true;
+  const mtl = mt != null ? String(mt).toLowerCase() : '';
+  return ['chat.undo', 'chat.delete.everyone', 'chat.vanish'].includes(mtl);
+}
 function isEmptyContent(c) {
   if (c == null) return true;
   if (typeof c === "string") return c.trim() === "" || PLACEHOLDER_RE.test(c);
@@ -237,16 +262,89 @@ function isEmptyContent(c) {
   }
   return false;
 }
+function indexReaction(rec) {
+  const targetId = String(rec.targetMsgId || (rec.targetCliMsgId ? msgIdByCliId.get(String(rec.targetCliMsgId)) : '') || '');
+  if (!targetId) return;
+  let perMsg = reactionsByMsgId.get(targetId);
+  if (!perMsg) {
+    perMsg = new Map();
+    reactionsByMsgId.set(targetId, perMsg);
+  }
+  const uid = String(rec.fromUid || '');
+  if (!rec.rIcon && rec.rType === -1) perMsg.delete(uid);
+  else perMsg.set(uid, { fromUid: uid, rIcon: String(rec.rIcon || ''), rType: rec.rType ?? 0, ts: rec.ts || rec.at || Date.now() });
+}
+function reactionsSummary(msgId) {
+  const perMsg = reactionsByMsgId.get(String(msgId || ''));
+  if (!perMsg || !perMsg.size) return undefined;
+  const grouped = new Map();
+  for (const r of perMsg.values()) {
+    const key = r.rIcon || ('#' + r.rType);
+    const cur = grouped.get(key) || { icon: key, rType: r.rType, count: 0, users: [] };
+    cur.count++;
+    const uname = nameOf(r.fromUid);
+    if (uname && !cur.users.includes(uname) && cur.users.length < 10) cur.users.push(uname);
+    grouped.set(key, cur);
+  }
+  return [...grouped.values()];
+}
+function onReaction(rec) {
+  if (!rec || (!rec.targetMsgId && !rec.targetCliMsgId) || !rec.fromUid) return;
+  const entry = {
+    at: rec._at || Date.now(),
+    targetMsgId: rec.targetMsgId ? String(rec.targetMsgId) : (msgIdByCliId.get(String(rec.targetCliMsgId)) || ''),
+    targetCliMsgId: rec.targetCliMsgId ? String(rec.targetCliMsgId) : '',
+    conversationId: String(rec.conversationId || ''),
+    isGroup: rec.isGroup,
+    fromUid: String(rec.fromUid),
+    rIcon: String(rec.rIcon || '').slice(0, 32),
+    rType: Number.isSafeInteger(rec.rType) ? rec.rType : 0,
+    ts: timestampMs(rec.ts),
+  };
+  indexReaction(entry);
+  reactionStream.write(JSON.stringify(entry) + '\n');
+  changed();
+}
+function onControl(rec) {
+  if (!rec || typeof rec.act !== 'string' || !rec.act) return;
+  if (rec.conversationId && rec.convName) noteConversation({ conversationId: rec.conversationId, convName: rec.convName, isGroup: rec.isGroup !== false });
+  const entry = {
+    at: rec._at || Date.now(),
+    act: String(rec.act).slice(0, 64),
+    conversationId: String(rec.conversationId || ''),
+    convName: String(rec.convName || '').slice(0, 256),
+    actorUid: String(rec.actorUid || ''),
+    isGroup: rec.isGroup !== false,
+    ts: timestampMs(rec.ts) || rec._at || Date.now(),
+  };
+  controls.push(entry);
+  if (controls.length > 1000) controls.shift();
+  controlStream.write(JSON.stringify(entry) + '\n');
+  changed();
+}
 function onMessage(rec) {
   if (!rec || !rec.msgId) return;
   rec.msgId = String(rec.msgId);
+  if (rec.cliMsgId) msgIdByCliId.set(String(rec.cliMsgId), rec.msgId);
   noteConversation(rec);
   connection.capturedThisRun++;
   scheduleOriginalSeeds();
   noteName(rec.fromUid, rec.dName);
   const prev = messages.get(rec.msgId);
-  const usable = record => record.msgType !== 20 && (!isEmptyContent(record.content) || !!mediaView(record).media);
+  const usable = record => !isRecallMsgType(record) && (!isEmptyContent(record.content) || !!mediaView(record).media);
+  const prevText = prev && usable(prev) ? String(textOfMsg(prev) || '').trim() : '';
+  const nextText = usable(rec) ? String(textOfMsg(rec) || '').trim() : '';
   const merged = mergeCapturedOriginal(prev,{...rec,capturedAt:rec._at},usable);
+  if (prevText && nextText && prevText !== nextText) {
+    const history = Array.isArray(prev.editHistory) ? [...prev.editHistory] : [];
+    if (!history.length || history[history.length - 1].content !== prevText) {
+      history.push({ at: rec._at || Date.now(), content: prevText.slice(0, 4000) });
+      if (history.length > 20) history.shift();
+    }
+    merged.editHistory = history;
+  } else if (prev?.editHistory) {
+    merged.editHistory = prev.editHistory;
+  }
   messages.set(rec.msgId,merged); changed();
   msgStream.write(JSON.stringify(merged)+'\n');
   if (mediaView(merged).media && !merged.mediaLocal) downloadMedia(merged);
@@ -267,14 +365,24 @@ function onRecall(rec) {
     return;
   }
   if (rec.type === 'HISTORY_RECALL') connection.historyRecallsObserved = (connection.historyRecallsObserved || 0) + (rec.msgIds || []).length;
-  const msgIds = unseenRecallIds(rec.msgIds, recalledIds);
+  // Cross-resolve cliMsgIds -> msgId if primary msgId is missing from archive
+  const resolvedIds = (rec.msgIds || []).map((rawId, idx) => {
+    const s = String(rawId);
+    if (messages.has(s)) return s;
+    const mappedSelf = msgIdByCliId.get(s);
+    if (mappedSelf && messages.has(mappedSelf)) return mappedSelf;
+    const cli = Array.isArray(rec.cliMsgIds) && rec.cliMsgIds[idx] != null ? String(rec.cliMsgIds[idx]) : null;
+    const mappedCli = cli ? msgIdByCliId.get(cli) : null;
+    return mappedCli && messages.has(mappedCli) ? mappedCli : s;
+  });
+  const msgIds = unseenRecallIds(resolvedIds, recalledIds);
   if (!msgIds.length) return;
   const originals = msgIds.map((id) => {
     const m = messages.get(id);
-    return m && (!isEmptyContent(extractText(m)) || (m.msgType !== 20 && mediaView(m).media)) ? { msgId: id, fromUid: m.fromUid, toUid: m.toUid, msgType: m.msgType, ts: m.ts, dName: m.dName, content: m.content, full: m.full, media:m.media, mediaLocal:m.mediaLocal }
+    return m && (!isEmptyContent(extractText(m)) || (!isRecallMsgType(m) && mediaView(m).media)) ? { msgId: id, fromUid: m.fromUid, toUid: m.toUid, msgType: m.msgType, ts: m.ts, dName: m.dName, content: m.content, full: m.full, media:m.media, mediaLocal:m.mediaLocal, editHistory:m.editHistory }
              : { msgId: id, missing: true, fromUid:rec.fromUid, dName:rec.dName, ts:timestampMs(rec.sentAt) };
   });
-  const entry = { at: rec._at || Date.now(), sentAt:timestampMs(rec.sentAt), type: rec.type, conversationId: rec.conversationId, msgIds, originals, rawAction: rec.action };
+  const entry = { at: rec._at || Date.now(), sentAt:timestampMs(rec.sentAt), type: rec.type, recallReason: rec.recallReason || undefined, conversationId: rec.conversationId, msgIds, originals, rawAction: rec.action };
   recalls.push(entry); changed();
   msgIds.forEach((id) => recalledIds.add(id));
   recallStream.write(JSON.stringify(entry) + "\n");
@@ -282,12 +390,15 @@ function onRecall(rec) {
   if (rec.type === 'HISTORY_RECALL') return;
   scheduleOriginalSeeds();
   const found = originals.filter((o) => !o.missing).length;
-  log(`RECALL (${rec.type}) ids=${msgIds.length} original-content-found=${found}`);
+  log(`RECALL (${rec.type}${rec.recallReason ? '/' + rec.recallReason : ''}) ids=${msgIds.length} original-content-found=${found}`);
   // desktop notification with the recovered original (if any)
   const recovered = originals.find((o) => !o.missing);
   const who = recovered ? nameOf(recovered.fromUid) : "Ai đó";
   const text = recovered ? extractText(recovered) : null;
-  toast(`🔓 ${who} vừa thu hồi 1 tin`, text ? String(text).slice(0, 180) : "(không có bản gốc đã lưu)");
+  const toastTitle = rec.recallReason === 'delete_everyone' ? `🗑️ ${who} / Admin vừa xóa 1 tin cho mọi người`
+    : rec.recallReason === 'vanish' ? `⏳ 1 tin tự xóa vừa biến mất`
+    : `🔓 ${who} vừa thu hồi 1 tin`;
+  toast(toastTitle, text ? String(text).slice(0, 180) : "(không có bản gốc đã lưu)");
 }
 
 function handleRecord(obj) {
@@ -295,6 +406,8 @@ function handleRecord(obj) {
   if (kind === "msg") { data._at = at; onMessage(data); }
   else if (kind === "recall") { data._at = at; onRecall(data); }
   else if (kind === "conversation") {noteConversation(data);}
+  else if (kind === "reaction") { data._at = at; onReaction(data); }
+  else if (kind === "control") { data._at = at; onControl(data); }
   else if (kind === "flow") {
     const entry = { at: at || Date.now(), ...data };
     flows.push(entry);
@@ -459,15 +572,20 @@ function recalledView() {
   if(recallCache.revision===revision)return recallCache.events;
   // newest first; join each recalled id with its captured original
   const events = recalls.filter(r=>r.type!=='SIDEBAR_RECALL'||!r.originals.every(o=>/^(?:Bạn:\s*)?(?:Hình ảnh|Ảnh|Sticker|Nhãn dán|Video)$/i.test(String(o.content||'').trim()))).map((r) => ({
-    at: timestampMs(r.at), sentAt:timestampMs(r.sentAt), type: r.type, conversationId: r.conversationId,
+    at: timestampMs(r.at), sentAt:timestampMs(r.sentAt), type: r.type, recallReason: r.recallReason || undefined, conversationId: r.conversationId,
     ...conversationView(r,conversations),
-    items: r.originals.map(o => resolveRecallOriginal(o, messages, candidate => !isEmptyContent(extractText(candidate)) || (candidate.msgType !== 20 && !!mediaView(candidate).media))).map((o) => ({
-      msgId: o.msgId, from: o.fromUid, fromName: nameOf(o.fromUid) || o.dName || r.convName, to: o.toUid, msgType: o.msgType, ts: sentTime(o), dName: o.dName,
-      recovered: !o.missing, source: o.source,
-      text: extractText(o),
-      ...conversationView({...r,...messages.get(String(o.msgId))},conversations),
-      ...mediaView(messages.get(String(o.msgId)) || o),
-    })),
+    items: r.originals.map(o => resolveRecallOriginal(o, messages, candidate => !isEmptyContent(extractText(candidate)) || (!isRecallMsgType(candidate) && !!mediaView(candidate).media))).map((o) => {
+      const liveMsg = messages.get(String(o.msgId));
+      return {
+        msgId: o.msgId, from: o.fromUid, fromName: nameOf(o.fromUid) || o.dName || r.convName, to: o.toUid, msgType: o.msgType, ts: sentTime(o), dName: o.dName,
+        recovered: !o.missing, source: o.source, recallReason: r.recallReason || undefined,
+        text: extractText(o),
+        reactions: reactionsSummary(o.msgId),
+        editHistory: liveMsg?.editHistory || o.editHistory || undefined,
+        ...conversationView({...r,...liveMsg},conversations),
+        ...mediaView(liveMsg || o),
+      };
+    }),
   }));
   const ordered=newestFirst(events.map(event=>({...event,...recallTimeline(event)})),event=>event.timelineAt);
   for(const event of ordered)event.items.forEach((item,index)=>{item.recallKey=JSON.stringify([event.type,event.at,event.conversationId||'',item.msgId||'',item.source||'',item.msgId?'':index]);item.downloadState=downloadStates.get(String(item.msgId)) || (item.mediaSaved?'saved':null);});
@@ -487,7 +605,7 @@ function searchArchive(q, limit, params = new URLSearchParams()) {
     for(const message of messages.values()) {
       const text=textOfMsg(message),media=mediaView(message);
       if(!text && !media.media)continue;
-      rows.push({msgId:message.msgId,fromName:nameOf(message.fromUid),fromUid:message.fromUid,...conversationView(message,conversations),ts:sentTime(message),text:typeof text==='string'?text:'',recalled:recalledIds.has(String(message.msgId)),...media,downloadState:downloadStates.get(String(message.msgId)) || (media.mediaSaved?'saved':null)});
+      rows.push({msgId:message.msgId,fromName:nameOf(message.fromUid),fromUid:message.fromUid,...conversationView(message,conversations),ts:sentTime(message),text:typeof text==='string'?text:'',recalled:recalledIds.has(String(message.msgId)),reactions:reactionsSummary(message.msgId),editHistory:message.editHistory||undefined,...media,downloadState:downloadStates.get(String(message.msgId)) || (media.mediaSaved?'saved':null)});
     }
     searchCache={revision,rows};
   }
@@ -750,6 +868,51 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
         streamLocalFile(fp,res);
       }
     } catch (e) { res.writeHead(500); res.end("Media could not be decoded"); }
+  } else if (req.url.startsWith("/api/events")) {
+    const u = new URL(req.url, "http://x");
+    const limit = boundedInteger(u.searchParams.get("limit"), 100, 500) || 100;
+    const conv = u.searchParams.get("conversation") || "";
+    const filtered = (conv ? controls.filter(c => c.conversationId === conv) : controls).slice(-limit).reverse().map(c => ({
+      ...c,
+      ...conversationView(c, conversations),
+      actorName: nameOf(c.actorUid) || c.actorUid,
+    }));
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ total: controls.length, items: filtered }));
+  } else if (req.url.startsWith("/api/reactions")) {
+    const u = new URL(req.url, "http://x");
+    const msgId = u.searchParams.get("msgId") || "";
+    const items = msgId
+      ? [{ msgId, reactions: reactionsSummary(msgId) || [] }]
+      : [...reactionsByMsgId.keys()].slice(-200).reverse().map(id => ({ msgId: id, reactions: reactionsSummary(id) || [] }));
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ total: reactionsByMsgId.size, items }));
+  } else if (req.url.startsWith("/api/export")) {
+    const u = new URL(req.url, "http://x");
+    const tab = u.searchParams.get("tab") === "archive" ? "archive" : "recall";
+    const format = u.searchParams.get("format") === "csv" ? "csv" : "json";
+    const rows = tab === "archive"
+      ? searchArchive(u.searchParams.get("q") || "", 50000, new URLSearchParams(u.searchParams)).results
+      : recalledView().flatMap(ev => ev.items.map(item => ({
+          recallType: ev.type, recallReason: ev.recallReason || "undo", recalledAt: ev.at,
+          msgId: item.msgId || "", conversationId: item.conversationId || "", convName: item.convName || "",
+          fromName: item.fromName || "", sentAt: item.ts || "", recovered: !!item.recovered,
+          text: item.text || "", mediaKind: item.mediaKind || "", fileName: item.fileName || "",
+          reactions: (item.reactions || []).map(r => `${r.icon}x${r.count}`).join(" "),
+        })));
+    const stamp = new Date().toISOString().slice(0, 10);
+    if (format === "csv") {
+      const cols = tab === "archive"
+        ? ["msgId", "conversationId", "convName", "fromName", "ts", "recalled", "text", "mediaKind", "fileName"]
+        : ["recallType", "recallReason", "recalledAt", "msgId", "conversationId", "convName", "fromName", "sentAt", "recovered", "text", "mediaKind", "fileName", "reactions"];
+      const esc = v => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+      const csv = "\uFEFF" + cols.join(",") + "\r\n" + rows.map(r => cols.map(c => esc(r[c])).join(",")).join("\r\n");
+      res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="zalo-${tab}-${stamp}.csv"` });
+      res.end(csv);
+    } else {
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "content-disposition": `attachment; filename="zalo-${tab}-${stamp}.json"` });
+      res.end(JSON.stringify({ exportedAt: new Date().toISOString(), tab, count: rows.length, items: rows }, null, 2));
+    }
   } else if (req.url.startsWith("/api/flows")) {
     const u = new URL(req.url, "http://x");
     const limit = boundedInteger(u.searchParams.get("limit"), 200, 500) || 200;
@@ -757,7 +920,7 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     res.end(JSON.stringify({ total: flows.length, diagnostics: lastDiagnostics, flows: flows.slice(-limit).reverse() }));
   } else if (req.url.startsWith("/api/stats")) {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({revision:instanceId+':'+revision,seenRevision,unread:unreadCount(),storage:{state:writeFailures.size?'error':'ready',message:[...writeFailures.values()][0]||'',invalidRecords,pending:writers.reduce((sum,writer)=>sum+writer.pending.length,0)}, application:'zalo-recall-capture', repository:__dir, messages: messages.size, recalls: recalls.length, flows: flows.length, diagnostics: lastDiagnostics, actionTypes: [...seenActionTypes].sort(), connection }));
+    res.end(JSON.stringify({revision:instanceId+':'+revision,seenRevision,unread:unreadCount(),storage:{state:writeFailures.size?'error':'ready',message:[...writeFailures.values()][0]||'',invalidRecords,pending:writers.reduce((sum,writer)=>sum+writer.pending.length,0)}, application:'zalo-recall-capture', repository:__dir, messages: messages.size, recalls: recalls.length, reactions: reactionsByMsgId.size, controls: controls.length, flows: flows.length, diagnostics: lastDiagnostics, actionTypes: [...seenActionTypes].sort(), connection }));
   } else {
     res.writeHead(404); res.end("not found");
   }

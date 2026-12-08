@@ -498,3 +498,54 @@ test("WebSocket wrapper preserves non-enumerable static constants and re-injecti
   assert.equal(vm.runInContext(HOOK_SRC, ctx), "installed");
   assert.equal(unsubCount, 1);
 });
+
+test("hook v12 detects MSG_DEL_EVERYONE (-27), MSG_VANISH (-28), E2EE undo (3007) and enriches WS cmdName", () => {
+  const h = createHarness({
+    conversations: {
+      alls: {
+        g99: {
+          groupName: "Admin Group",
+          isGroup: true,
+          messages: [
+            { msgId: "d1", fromUid: "u1", msgType: 1, serverTime: 100, message: "Sensitive msg" },
+            { msgId: "v1", fromUid: "u2", msgType: 1, serverTime: 101, message: "Vanish msg" },
+            { msgId: "e1", fromUid: "u3", msgType: 1, serverTime: 102, message: "E2EE msg" },
+          ],
+        },
+      },
+    },
+  });
+  assert.equal(h.result, "installed");
+
+  h.setState({
+    conversations: {
+      alls: {
+        g99: {
+          groupName: "Admin Group",
+          isGroup: true,
+          messages: [
+            { msgId: "d1", fromUid: "u1", msgType: -27, serverTime: 100, message: "" },
+            { msgId: "v1", fromUid: "u2", msgType: -28, serverTime: 101, message: "" },
+            { msgId: "e1", fromUid: "u3", msgType: 1, e2eeStatus: 3007, serverTime: 102, message: "" },
+          ],
+        },
+      },
+    },
+  });
+  h.rescan();
+  const recalls = h.events.filter((e) => e.kind === "recall");
+  assert.equal(recalls.length, 3);
+  assert.deepEqual(
+    recalls.map((r) => [r.data.msgIds[0], r.data.recallReason]),
+    [["d1", "delete_everyone"], ["v1", "vanish"], ["e1", "e2ee_undo"]]
+  );
+
+  // Verify cmdName enrichment for known Zalo WS cmd=612 (CTRL_PUSH_REACT)
+  const body = Buffer.from('{"encrypt":2}', "utf8");
+  const frame = new Uint8Array(4 + body.length);
+  frame[0] = 1; frame[1] = 612 & 0xff; frame[2] = (612 >> 8) & 0xff; frame[3] = 0;
+  frame.set(body, 4);
+  const parsed = h.sandbox.__zcapDebug.parseZaloWsFrame(frame);
+  assert.equal(parsed.cmd, 612);
+  assert.equal(parsed.cmdName, "CTRL_PUSH_REACT");
+});

@@ -17,3 +17,24 @@ test('media-only original and recall share the exact ID without an open renderer
   const recall=projectSocketMessages({data:{msgs:[{msgId:'92',uidFrom:'12',idTo:'0',content:{deleteMsg:1,globalMsgId:'91'}}]}})[0];
   assert.equal(original.data.media.oriUrl,'https://photo.zdn.vn/fixture.jxl');assert.equal(recall.data.msgIds[0],original.data.msgId);
 });
+test('socket observer handles cmd=4 keepalive, pageMsgs, delete_everyone, vanish, reactions and group controls',()=>{
+  const records=[];
+  const observer=new CdpMessageObserver(record=>records.push(record));
+  observer.receive('k4',Buffer.concat([Buffer.from([1,4,0,1]),Buffer.from('{}')]));
+  assert.equal(observer.counts.wireDecoded,0);
+  const projected=projectSocketMessages({data:{
+    pageMsgs:[{msgId:'701',cliMsgId:'7010',uidFrom:'55',idTo:'55',msgType:'chat.webcontent',dName:'OA',content:{title:'Hello OA'}}],
+    groupMsgs:[
+      {msgId:'702',uidFrom:'10',idTo:'99',msgType:'chat.delete.everyone',content:{globalMsgId:'600'}},
+      {msgId:'703',uidFrom:'10',idTo:'99',e2eeStatus:3007,content:{globalMsgId:'601',cliMsgId:'6010'}},
+    ],
+    reactGroups:[{uidFrom:'12',idTo:'99',ts:'1796722646496',content:JSON.stringify({rType:5,rIcon:'/-heart',rMsg:[{gMsgID:600,cMsgID:6000}]})}],
+    controls:[{controlId:'c1',content:{act:'rename',data:JSON.stringify({groupId:'99',groupName:'Project Alpha',sourceId:'12'})}}],
+  }});
+  assert(projected.some(r=>r.kind==='msg'&&r.data.msgId==='701'&&r.data.cliMsgId==='7010'));
+  assert(projected.some(r=>r.kind==='recall'&&r.data.recallReason==='delete_everyone'&&r.data.msgIds[0]==='600'));
+  assert(projected.some(r=>r.kind==='recall'&&r.data.recallReason==='e2ee_undo'&&r.data.msgIds[0]==='601'&&r.data.cliMsgIds[0]==='6010'));
+  assert(projected.some(r=>r.kind==='reaction'&&r.data.targetMsgId==='600'&&r.data.rIcon==='/-heart'));
+  assert(projected.some(r=>r.kind==='conversation'&&r.data.conversationId==='99'&&r.data.convName==='Project Alpha'));
+  assert(projected.some(r=>r.kind==='control'&&r.data.act==='rename'&&r.data.conversationId==='99'));
+});

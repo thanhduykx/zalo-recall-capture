@@ -17,7 +17,9 @@ test('real archive API retains recalled files after reload and filters group med
     {msgId:'92',fromUid:'2',conversationId:'5',content:'newer other chat',ts:ts+1000}];
   await fs.writeFile(path.join(directory,'data','messages.jsonl'),records.map(record=>JSON.stringify(record)).join('\n'));
   await fs.writeFile(path.join(directory,'data','conversations.jsonl'),JSON.stringify({conversationId:'4',convName:'Nhóm lớp',isGroup:true})+'\n');
-  await fs.writeFile(path.join(directory,'data','recalls.jsonl'),JSON.stringify({at:ts+2000,type:'WIRE_RECALL',conversationId:'4',msgIds:['91'],originals:[{msgId:'91',missing:true}]})+'\n');
+  await fs.writeFile(path.join(directory,'data','recalls.jsonl'),JSON.stringify({at:ts+2000,type:'WIRE_RECALL',recallReason:'delete_everyone',conversationId:'4',msgIds:['91'],originals:[{msgId:'91',missing:true}]})+'\n');
+  await fs.writeFile(path.join(directory,'data','reactions.jsonl'),JSON.stringify({at:ts+1500,targetMsgId:'91',conversationId:'4',isGroup:true,fromUid:'2',rIcon:'/-heart',rType:5,ts:ts+1500})+'\n');
+  await fs.writeFile(path.join(directory,'data','controls.jsonl'),JSON.stringify({at:ts+1800,act:'rename',conversationId:'4',convName:'Nhóm lớp',actorUid:'1',isGroup:true,ts:ts+1800})+'\n');
   await fs.writeFile(path.join(directory,'data','media','91.pdf'),'%PDF-fixture-preserved');
   const reservation=net.createServer(); reservation.listen(0,'127.0.0.1'); await once(reservation,'listening');
   const port=reservation.address().port; await new Promise(resolve=>reservation.close(resolve));
@@ -36,6 +38,16 @@ test('real archive API retains recalled files after reload and filters group med
       assert.equal(search.results.length,1); assert.equal(search.results[0].msgId,'91'); assert.equal(search.results[0].isGroup,true);
       const recalled=await (await fetch(origin+'/api/recalled')).json();
       assert.equal(recalled.recalls[0].items[0].mediaSaved,true);assert.equal(recalled.recalls[0].items[0].convName,'Nhóm lớp');
+      assert.equal(recalled.recalls[0].recallReason,'delete_everyone');
+      assert.equal(recalled.recalls[0].items[0].reactions[0].icon,'/-heart');
+      const eventsRes=await (await fetch(origin+'/api/events?conversation=4')).json();
+      assert.equal(eventsRes.total,1);assert.equal(eventsRes.items[0].act,'rename');
+      const reactRes=await (await fetch(origin+'/api/reactions?msgId=91')).json();
+      assert.equal(reactRes.items[0].reactions[0].count,1);
+      const csvText=await (await fetch(origin+'/api/export?tab=recall&format=csv')).text();
+      assert(csvText.includes('delete_everyone') && csvText.includes('Nhóm lớp'));
+      const jsonExp=await (await fetch(origin+'/api/export?tab=recall&format=json')).json();
+      assert.equal(jsonExp.count,1);assert.equal(jsonExp.items[0].recallReason,'delete_everyone');
       assert.equal(await (await fetch(origin+'/media/91.pdf')).text(),'%PDF-fixture-preserved');
       const media=await (await fetch(origin+`/api/media-cache?conversation=4&from=${ts}&to=${ts}&kind=file`)).json();
       assert.equal(media.total,1);assert.equal(media.items[0].url,'media/91.pdf');assert.equal(media.items[0].convName,'Nhóm lớp');
