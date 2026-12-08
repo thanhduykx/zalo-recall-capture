@@ -71,13 +71,17 @@ test('real archive API retains recalled files after reload and filters group med
       // Verify quote context appears in recalledView() and searchArchive()
       if(cycle===0){
         await fs.appendFile(path.join(directory,'data','messages.jsonl'),'\n'+JSON.stringify({msgId:'94',fromUid:'1',conversationId:'6',content:'Reply with quote',ts:ts+2500,quote:{msgId:'91',dName:'Bạn',text:'Tài liệu.pdf'}}));
+        await fs.appendFile(path.join(directory,'data','messages.jsonl'),'\n'+JSON.stringify({msgId:'95',fromUid:'1',conversationId:'6',msgType:'chat.undo',content:{deleteMsg:1,globalMsgId:'95'},ts:ts+2550}));
         await fs.appendFile(path.join(directory,'data','recalls.jsonl'),JSON.stringify({at:ts+2600,type:'WIRE_RECALL',recallReason:'undo',conversationId:'6',msgIds:['94'],originals:[{msgId:'94',missing:true}]})+'\n');
+        await fs.appendFile(path.join(directory,'data','recalls.jsonl'),JSON.stringify({at:ts+2650,type:'WIRE_RECALL',recallReason:'undo',conversationId:'6',msgIds:['95'],originals:[{msgId:'95',missing:true}]})+'\n');
       }else{
         const qSearch=await (await fetch(origin+'/api/search?q=Reply&conversation=6')).json();
         assert.equal(qSearch.results[0].quote.text,'Tài liệu.pdf');
         const qRec=await (await fetch(origin+'/api/recalled?conversation=6')).json();
         const r94=qRec.recalls.flatMap(e=>e.items).find(i=>i.msgId==='94');
         assert.equal(r94.quote.text,'Tài liệu.pdf');
+        const r95=qRec.recalls.flatMap(e=>e.items).find(i=>i.msgId==='95');
+        assert.equal(r95.recovered,false,'undo payload object must never be treated as a recovered original');
       }
       const exited=once(child,'exit');child.kill();await exited;child=null;
     }

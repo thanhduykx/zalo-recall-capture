@@ -17,10 +17,12 @@ $exe = (Resolve-Path -LiteralPath $configuration.zaloExe).Path
 if ((Split-Path $exe -Leaf) -ine 'Zalo.exe') { throw 'Duong dan Zalo.exe khong hop le.' }
 if ($CheckOnly) { Write-Output "Desktop configuration ready; port $port; Zalo: $exe"; & (Join-Path $here 'open-app.ps1') -CheckOnly; return }
 & (Join-Path $here 'lock-data.ps1') | Out-Null
+$hereNormalized = [System.IO.Path]::GetFullPath($here).TrimEnd('\')
 $ready = $false
 try {
   $stats = Invoke-RestMethod "http://127.0.0.1:$port/api/stats" -TimeoutSec 2
-  if ($stats.application -ne 'zalo-recall-capture' -or $stats.repository -ne $here) { throw 'Cong dashboard thuoc ung dung/thu muc khac.' }
+  $statsRepo = if ($stats.repository) { [System.IO.Path]::GetFullPath([string]$stats.repository).TrimEnd('\') } else { '' }
+  if ($stats.application -ne 'zalo-recall-capture' -or $statsRepo -ine $hereNormalized) { throw 'Cong dashboard thuoc ung dung/thu muc khac.' }
   $ready = $stats.connection.state -eq 'connected'
 } catch [System.Net.WebException] {} catch { if ($_.Exception.Message -like 'Cong dashboard*') { throw } }
 if (-not $ready) {
@@ -29,7 +31,8 @@ if (-not $ready) {
     Start-Sleep -Milliseconds 500
     try {
       $stats = Invoke-RestMethod "http://127.0.0.1:$port/api/stats" -TimeoutSec 1
-      if ($stats.application -eq 'zalo-recall-capture' -and $stats.repository -eq $here -and $stats.connection.state -eq 'connected') { $ready=$true; break }
+      $statsRepo = if ($stats.repository) { [System.IO.Path]::GetFullPath([string]$stats.repository).TrimEnd('\') } else { '' }
+      if ($stats.application -eq 'zalo-recall-capture' -and $statsRepo -ieq $hereNormalized -and $stats.connection.state -eq 'connected') { $ready=$true; break }
     } catch {}
   }
 }

@@ -105,15 +105,15 @@ def _normalize_timestamp(timestamp):
 def _recall_reason(message: dict, content_dict: dict | None) -> str | None:
     kind = message.get("msgType")
     kind_l = str(kind).lower() if kind is not None else ""
-    if message.get("e2eeStatus") == 3007:
+    if message.get("e2eeStatus") in (3007, "3007"):
         return "e2ee_undo"
-    if kind == -27 or kind_l == "chat.delete.everyone":
+    if kind == -27 or kind_l in ("-27", "chat.delete.everyone"):
         return "delete_everyone"
-    if kind == -28 or kind_l == "chat.vanish":
+    if kind == -28 or kind_l in ("-28", "chat.vanish"):
         return "vanish"
     if kind_l == "chat.delete":
         return "delete"
-    if kind == 20 or kind_l == "chat.undo":
+    if kind == 20 or kind_l in ("20", "chat.undo"):
         return "undo"
     if content_dict and "deleteMsg" in content_dict:
         return "undo"
@@ -132,7 +132,13 @@ def _extract_quote(message: dict, conversation: str, group: bool, observed_at: i
     q_from = identifier(q.get("ownerId") or q.get("uidFrom")) or "0"
     q_dname = str(q.get("fromD") or q.get("dName") or "")[:256].strip()
     q_ts = _normalize_timestamp(q.get("ts"))
-    q_text = str(q.get("msg") or q.get("text") or q.get("content") or "")[:4000].strip()
+    raw_q_text = q.get("msg") if q.get("msg") is not None else (q.get("text") if q.get("text") is not None else q.get("content"))
+    if isinstance(raw_q_text, str):
+        q_text = raw_q_text[:4000].strip()
+    elif isinstance(raw_q_text, dict):
+        q_text = next((raw_q_text.get(k)[:4000].strip() for k in ("text", "title", "caption", "description") if isinstance(raw_q_text.get(k), str) and raw_q_text.get(k).strip()), "")
+    else:
+        q_text = ""
 
     q_media = {}
     attach_raw = q.get("attach")
@@ -170,7 +176,8 @@ def _extract_quote(message: dict, conversation: str, group: bool, observed_at: i
 
     harvested = None
     if q_msg_id and (q_text or q_media):
-        q_type = q.get("cliMsgType") if isinstance(q.get("cliMsgType"), (str, int)) else "webchat"
+        raw_q_type = q.get("cliMsgType")
+        q_type = raw_q_type if (isinstance(raw_q_type, str) or type(raw_q_type) is int) else "webchat"
         q_to = conversation if (group or q_from == "0") else "0"
         q_data = {
             "msgId": q_msg_id,
@@ -220,19 +227,26 @@ def project_messages(payload) -> list[dict]:
                         content_dict = parsed
                 except (ValueError, TypeError):
                     content_dict = None
-            dest_override = identifier(content_dict.get("destId")) if content_dict else None
+            del_obj = content_dict.get("deleteMsg") if (content_dict and isinstance(content_dict.get("deleteMsg"), dict)) else None
+            dest_override = identifier((del_obj.get("destId") if del_obj else None) or (content_dict.get("destId") if content_dict else None))
             conversation = dest_override if (dest_override and dest_override != "0" and (not recipient or recipient == "0")) else (recipient if group or sender == "0" else sender)
             if not conversation:
                 continue
             reason = _recall_reason(message, content_dict)
             if reason is not None:
                 target = identifier(
-                    (content_dict.get("globalMsgId") if content_dict else None)
+                    (del_obj.get("globalMsgId") if del_obj else None)
+                    or (del_obj.get("msgId") if del_obj else None)
+                    or (content_dict.get("globalMsgId") if content_dict else None)
                     or message.get("globalMsgId")
                     or (content_dict.get("msgId") if content_dict else None)
                     or message.get("msgId")
                 )
-                target_cli = identifier((content_dict.get("cliMsgId") if content_dict else None) or message.get("cliMsgId"))
+                target_cli = identifier(
+                    (del_obj.get("cliMsgId") if del_obj else None)
+                    or (content_dict.get("cliMsgId") if content_dict else None)
+                    or message.get("cliMsgId")
+                )
                 if target or target_cli:
                     rec_data = {
                         "type": "MITM_RECALL",
@@ -258,13 +272,21 @@ def project_messages(payload) -> list[dict]:
             cli_msg_id = identifier(message.get("cliMsgId"))
             media = {}
             file_name = ""
-            if isinstance(content, dict):
-                file_name = str(content.get("fileName") or content.get("title") or "")[:256]
+            structured_keys = ("oriUrl", "hdUrl", "normalUrl", "url", "stickerUrl", "thumbUrl", "thumb", "href", "fileUrl", "downloadUrl", "params", "catId", "action", "normal", "thumbnail")
+            structured = content if isinstance(content, dict) else (content_dict if (isinstance(content_dict, dict) and any(k in content_dict for k in structured_keys)) else None)
+            if isinstance(structured, dict):
+                file_name = str(structured.get("fileName") or structured.get("title") or "")[:256]
                 for key in ("oriUrl", "hdUrl", "normalUrl", "url", "stickerUrl", "thumbUrl", "thumb", "href", "fileUrl", "downloadUrl"):
-                    value = content.get(key)
+                    value = structured.get(key)
                     if isinstance(value, str) and len(value) <= 8192 and value.startswith("https://"):
                         media[key] = value
-                params = content.get("params", {})
+                for nested_key, out_key in (("normal", "normalUrl"), ("thumbnail", "thumbUrl")):
+                    nested = structured.get(nested_key)
+                    if isinstance(nested, dict):
+                        value = nested.get("url")
+                        if out_key not in media and isinstance(value, str) and len(value) <= 8192 and value.startswith("https://"):
+                            media[out_key] = value
+                params = structured.get("params", {})
                 if isinstance(params, str):
                     try:
                         params = json.loads(params)
@@ -276,11 +298,11 @@ def project_messages(payload) -> list[dict]:
                         out_key = "hdUrl" if key == "hd" else key
                         if out_key not in media and isinstance(value, str) and len(value) <= 8192 and value.startswith("https://"):
                             media[out_key] = value
-                sticker_id = identifier(content.get("id"))
-                if sticker_id and content.get("catId") is not None and "stickerUrl" not in media:
+                sticker_id = identifier(structured.get("id"))
+                if sticker_id and sticker_id.isdigit() and structured.get("catId") is not None and "stickerUrl" not in media:
                     media["stickerUrl"] = f"https://zalo-api.zadn.vn/api/emoticon/sticker/webpc?eid={sticker_id}&size=130"
-                action_name = str(content.get("action") or "").strip()
-                content = next((content.get(key) for key in ("text", "title", "caption", "description") if isinstance(content.get(key), str) and content.get(key).strip()), "")
+                action_name = str(structured.get("action") or "").strip()
+                content = next((structured.get(key) for key in ("text", "title", "caption", "description") if isinstance(structured.get(key), str) and structured.get(key).strip()), "")
                 if not content and not media:
                     p_title = str(params.get("title") or params.get("desc") or params.get("description") or "").strip() if isinstance(params, dict) else ""
                     if action_name == "zinstant.bankcard":
@@ -290,7 +312,7 @@ def project_messages(payload) -> list[dict]:
             if not isinstance(content, str) or (not content.strip() and not media):
                 continue
             kind = message.get("msgType", "webchat")
-            if not isinstance(kind, (str, int)) or any(word in str(kind).lower() for word in ("signal", "e2ee", "pcloud")):
+            if not (isinstance(kind, str) or type(kind) is int) or any(word in str(kind).lower() for word in ("signal", "e2ee", "pcloud")):
                 continue
             timestamp = _normalize_timestamp(message.get("ts"))
             name = message.get("dName")
@@ -331,7 +353,7 @@ def project_messages(payload) -> list[dict]:
             if not isinstance(rc, dict):
                 continue
             r_icon = str(rc.get("rIcon") or "")[:32]
-            r_type = rc.get("rType") if isinstance(rc.get("rType"), int) else 0
+            r_type = rc.get("rType") if type(rc.get("rType")) is int else 0
             targets = rc.get("rMsg") if isinstance(rc.get("rMsg"), list) else []
             for t in targets[:20]:
                 if not isinstance(t, dict):

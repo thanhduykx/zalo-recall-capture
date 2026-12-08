@@ -219,6 +219,36 @@ class ObserverTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('[Thẻ ngân hàng]', wc904['content'])
         self.assertIn('VCB Transfer', wc904['content'])
 
+        # 7. Stringified JSON attachment content, nested normal/thumbnail URLs, bool rType guard, JS starting with '{'
+        str_recs = project_messages({
+            'data': {
+                'msgs': [
+                    {'msgId': '951', 'uidFrom': '12', 'idTo': '0', 'msgType': 'chat.photo', 'content': json.dumps({'title': 'pic', 'normal': {'url': 'https://photo.zdn.vn/n.jpg'}, 'thumbnail': {'url': 'https://photo.zdn.vn/t.jpg'}})},
+                    {'msgId': '952', 'uidFrom': '12', 'idTo': '0', 'msgType': 'webchat', 'content': '{"plain":1}'},
+                    {'msgId': '953', 'uidFrom': '12', 'idTo': '0', 'msgType': '-27', 'content': {'globalMsgId': '951'}},
+                ],
+                'reacts': [
+                    {'uidFrom': '12', 'idTo': '0', 'content': json.dumps({'rType': True, 'rIcon': '/-heart', 'rMsg': [{'gMsgID': 951}]})},
+                ],
+            }
+        })
+        p951 = next(r['data'] for r in str_recs if r['kind'] == 'msg' and r['data']['msgId'] == '951')
+        self.assertEqual(p951['media']['normalUrl'], 'https://photo.zdn.vn/n.jpg')
+        self.assertEqual(p951['media']['thumbUrl'], 'https://photo.zdn.vn/t.jpg')
+        p952 = next(r['data'] for r in str_recs if r['kind'] == 'msg' and r['data']['msgId'] == '952')
+        self.assertEqual(p952['content'], '{"plain":1}')
+        r953 = next(r['data'] for r in str_recs if r['kind'] == 'recall')
+        self.assertEqual(r953['recallReason'], 'delete_everyone')
+        rx = next(r['data'] for r in str_recs if r['kind'] == 'reaction')
+        self.assertEqual(rx['rType'], 0)
+
+        js_block_flow = SimpleNamespace(
+            request=SimpleNamespace(host='res-zalo.zadn.vn', scheme='https'),
+            response=SimpleNamespace(raw_content=b'{ const x = 1; }', headers={'content-type': 'text/javascript; charset=utf-8'}),
+        )
+        await observer.response(js_block_flow)
+        self.assertEqual(observer.counts['decodeErrors'], 0)
+
 
 if __name__ == '__main__':
     unittest.main()

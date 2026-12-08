@@ -11,6 +11,10 @@ test('child pipes connect without the two rejected flags and route session event
   assert.equal((await pipe.start()).userAgent, 'Zalo/fixture');
   const event = new Promise(resolve => pipe.attach('page-1', resolve, () => {}).then(session => pipe.request('Runtime.enable', {}, session)));
   assert.equal((await event).method, 'Runtime.bindingCalled');
+  assert.equal(pipe.sessions.size, 1);
+  const [sid] = pipe.sessions.keys();
+  pipe.detach(sid);
+  assert.equal(pipe.sessions.size, 0);
   const echoes = await Promise.all([1, 2, 3].map(number => pipe.request('Fixture.echo', { number })));
   assert.deepEqual(echoes.map(value => value.number), [1, 2, 3]);
 });

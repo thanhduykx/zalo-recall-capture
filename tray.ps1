@@ -42,7 +42,9 @@ try {
   $timer.add_Tick({
     try {
       $stats=Invoke-RestMethod "http://127.0.0.1:$ViewerPort/api/stats" -TimeoutSec 1
-      if($stats.application -ne 'zalo-recall-capture' -or $stats.repository -ne $here){throw 'Foreign agent'}
+      $hereNorm=[System.IO.Path]::GetFullPath($here).TrimEnd('\')
+      $repoNorm=if($stats.repository){[System.IO.Path]::GetFullPath([string]$stats.repository).TrimEnd('\')}else{''}
+      if($stats.application -ne 'zalo-recall-capture' -or $repoNorm -ine $hereNorm){throw 'Foreign agent'}
       $connected=$stats.connection.state -eq 'connected'
       $status.Text=if($connected){"Đã kết nối · Phiên này: $($stats.connection.capturedThisRun) bản ghi"}else{'Agent chưa kết nối Zalo'}
       $tray.Text=if($connected){'Zalo Recall - dang ket noi Zalo PC'}else{'Zalo Recall - chua ket noi Zalo PC'}

@@ -76,7 +76,14 @@ class ZaloObserver:
                     if "json" not in content_type and not stripped.startswith((b"{", b"[")):
                         self.status()
                         return
-                    await self.export(project_messages(json.loads(stripped)))
+                    try:
+                        parsed = json.loads(stripped)
+                    except (json.JSONDecodeError, UnicodeDecodeError):
+                        if "json" in content_type:
+                            self.counts["decodeErrors"] += 1
+                        self.status()
+                        return
+                    await self.export(project_messages(parsed))
             except Exception:
                 self.counts["decodeErrors"] += 1
         self.status()

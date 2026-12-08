@@ -59,7 +59,7 @@ export async function readDesktopSettings(repository) {
 }
 export async function hasDependencyChanges(repository, before, after) {
   const changed = await gitUpdateCommand(repository, ['diff', '--name-only', '--no-renames', before, after, '--', 'package.json', 'package-lock.json']);
-  if (changed.split('\n').filter(Boolean).length > 0) return true;
+  if (changed.split(/\r?\n/).filter(Boolean).length > 0) return true;
   try {
     const pkg = JSON.parse(stripBom(await fs.readFile(path.join(repository, 'package.json'), 'utf8')));
     if (pkg?.dependencies && Object.keys(pkg.dependencies).length > 0) {
@@ -94,7 +94,7 @@ export async function appendUpdateLog(repository, message) {
 }
 // Unrelated local edits and extra files survive a fast-forward; only overlapping paths block it.
 async function overwrittenLocalFiles(repository,incomingRef) {
-  const list=async args=>(await gitUpdateCommand(repository,args)).split('\n').filter(Boolean);
+  const list=async args=>(await gitUpdateCommand(repository,args)).split(/\r?\n/).filter(Boolean);
   const incoming=new Set(await list(['diff','--name-only','--no-renames','HEAD',incomingRef]));
   if(!incoming.size)return [];
   const local=[

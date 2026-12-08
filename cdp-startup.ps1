@@ -63,7 +63,13 @@ function Stop-ZcapAgent {
   param([Parameter(Mandatory=$true)][string]$Repository)
   $agentPath = Join-Path $Repository 'capture-agent.mjs'
   $argumentPattern = '(?i)(?:^|\s)"?' + [regex]::Escape($agentPath) + '"?(?:\s|$)'
-  Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+  $pids = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
     Where-Object { $_.CommandLine -match $argumentPattern } |
-    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    ForEach-Object { [int]$_.ProcessId })
+  foreach ($procId in $pids) {
+    Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
+  }
+  if ($pids.Count -gt 0) {
+    Wait-Process -Id $pids -Timeout 5 -ErrorAction SilentlyContinue
+  }
 }

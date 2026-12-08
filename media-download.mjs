@@ -16,7 +16,9 @@ export async function fetchAttachment(record, {fetcher = fetch, maxBytes = 128 *
         response = await fetcher(target, {signal, redirect:'manual'});
         if (![301,302,303,307,308].includes(response.status)) break;
         await response.body?.cancel();
-        target = new URL(response.headers.get('location'), target).href;
+        const location = response.headers.get('location');
+        if (!location) throw new Error('Missing redirect location');
+        target = new URL(location, target).href;
       }
       if (!response.ok || !response.body) throw new Error('Attachment unavailable');
       const mime = response.headers.get('content-type') || '';
@@ -30,7 +32,7 @@ export async function fetchAttachment(record, {fetcher = fetch, maxBytes = 128 *
       const chunks = []; let size = 0;
       for await (const chunk of response.body) {
         size += chunk.length;
-        if (size > maxBytes) throw new Error('Attachment too large');
+        if (size > maxBytes) { await response.body.cancel().catch(() => {}); throw new Error('Attachment too large'); }
         if(handle)await handle.writeFile(chunk);else chunks.push(chunk);
       }
       if (!size) throw new Error('Empty attachment');

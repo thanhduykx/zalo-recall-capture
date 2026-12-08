@@ -12,11 +12,29 @@ export function unseenRecallIds(ids, knownIds) {
 
 export function mergeCapturedOriginal(previous, incoming, usable) {
   if (!previous) return incoming;
-  const merged = {...previous,...incoming,capturedAt:previous.capturedAt || incoming.capturedAt};
-  if (usable(previous) && !usable(incoming)) {
-    for (const field of ['content','full','media','msgType']) merged[field] = previous[field];
+  const definedIncoming = {};
+  for (const [key, value] of Object.entries(incoming || {})) {
+    if (value !== undefined) definedIncoming[key] = value;
   }
-  if (!incoming.media && previous.media) merged.media = previous.media;
+  const merged = { ...previous, ...definedIncoming, capturedAt: previous.capturedAt || incoming.capturedAt };
+  if (usable(previous) && !usable(incoming)) {
+    for (const field of ['content', 'full', 'media', 'msgType']) merged[field] = previous[field];
+    if ('e2eeStatus' in previous) merged.e2eeStatus = previous.e2eeStatus;
+    else delete merged.e2eeStatus;
+  } else if (previous.media && typeof previous.media === 'object' && incoming?.media && typeof incoming.media === 'object') {
+    const combinedMedia = { ...previous.media };
+    for (const [k, v] of Object.entries(incoming.media)) {
+      if (v) combinedMedia[k] = v;
+    }
+    merged.media = combinedMedia;
+  } else if (!incoming?.media && previous.media) {
+    merged.media = previous.media;
+  }
+  if (previous.dName && !merged.dName) merged.dName = previous.dName;
+  if (previous.convName && !merged.convName) merged.convName = previous.convName;
+  if (previous.cliMsgId && !merged.cliMsgId) merged.cliMsgId = previous.cliMsgId;
+  if (previous.quote && !merged.quote) merged.quote = previous.quote;
+  if (previous.ts != null && merged.ts == null) merged.ts = previous.ts;
   if (previous.mediaLocal) merged.mediaLocal = previous.mediaLocal;
   return merged;
 }

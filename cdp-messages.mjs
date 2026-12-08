@@ -13,11 +13,11 @@ function inflate(raw){const options={maxOutputLength:LIMIT};if(raw[0]===31&&raw[
 const id=value=>typeof value==='string'&&/^\d{1,128}$/.test(value)?value:Number.isSafeInteger(value)&&value>=0?String(value):null;
 function recallReasonOf(message,contentObj){
   const type=message?.msgType,tl=type!=null?String(type).toLowerCase():'';
-  if(message?.e2eeStatus===3007)return 'e2ee_undo';
-  if(type===-27||tl==='chat.delete.everyone')return 'delete_everyone';
-  if(type===-28||tl==='chat.vanish')return 'vanish';
+  if(message?.e2eeStatus===3007||message?.e2eeStatus==='3007')return 'e2ee_undo';
+  if(type===-27||tl==='-27'||tl==='chat.delete.everyone')return 'delete_everyone';
+  if(type===-28||tl==='-28'||tl==='chat.vanish')return 'vanish';
   if(tl==='chat.delete')return 'delete';
-  if(type===20||tl==='chat.undo')return 'undo';
+  if(type===20||tl==='20'||tl==='chat.undo')return 'undo';
   if(contentObj&&'deleteMsg'in contentObj)return 'undo';
   return null;
 }
@@ -28,7 +28,8 @@ function extractQuote(message,conversation,group,at){
   const qFrom=id(q.ownerId||q.uidFrom)||'0';
   const qDname=typeof (q.fromD||q.dName)==='string'?String(q.fromD||q.dName).trim().slice(0,256):'';
   const qTs=timestampMs(q.ts);
-  let qText=String(q.msg||q.text||q.content||'').trim().slice(0,4000);
+  const rawQText=q.msg??q.text??q.content;
+  let qText=(typeof rawQText==='string'?rawQText:rawQText&&typeof rawQText==='object'?(rawQText.text||rawQText.title||rawQText.caption||rawQText.description||''):'').trim().slice(0,4000);
   const qMedia={};
   let att=q.attach;if(typeof att==='string'&&att.trim().startsWith('{')){try{att=json(att);}catch{att=null;}}
   if(att&&typeof att==='object'){
@@ -60,29 +61,33 @@ export function projectSocketMessages(payload,at=Date.now()) {
       const content=message.content;
       let contentObj=content&&typeof content==='object'?content:null;
       if(!contentObj&&typeof content==='string'&&content.startsWith('{')&&content.endsWith('}')){try{const p=json(content);if(p&&typeof p==='object')contentObj=p;}catch{}}
-      const destOverride=contentObj?id(contentObj.destId):null;
+      const delObj=contentObj?.deleteMsg&&typeof contentObj.deleteMsg==='object'?contentObj.deleteMsg:null;
+      const destOverride=id(delObj?.destId||contentObj?.destId);
       const conversation=destOverride&&destOverride!=='0'&&(!recipient||recipient==='0')?destOverride:(group||sender==='0'?recipient:sender);
       if(!conversation)continue;
       const reason=recallReasonOf(message,contentObj);
       if(reason){
-        const target=id(contentObj?.globalMsgId||message.globalMsgId||contentObj?.msgId||message.msgId);
-        const targetCli=id(contentObj?.cliMsgId||message.cliMsgId);
-        if(target||targetCli)records.push({kind:'recall',at,data:{type:'WIRE_RECALL',recallReason:reason,msgIds:[target||targetCli],cliMsgIds:targetCli?[targetCli]:undefined,conversationId:conversation,fromUid:sender,dName:typeof message.dName==='string'?message.dName.slice(0,256):undefined}});
+        const target=id(delObj?.globalMsgId||delObj?.msgId||contentObj?.globalMsgId||message.globalMsgId||contentObj?.msgId||message.msgId);
+        const targetCli=id(delObj?.cliMsgId||contentObj?.cliMsgId||message.cliMsgId);
+        const sentAt=timestampMs(message.ts);
+        if(target||targetCli)records.push({kind:'recall',at,data:{type:'WIRE_RECALL',recallReason:reason,msgIds:[target||targetCli],cliMsgIds:targetCli?[targetCli]:undefined,conversationId:conversation,fromUid:sender,dName:typeof message.dName==='string'?message.dName.slice(0,256):undefined,sentAt:sentAt??undefined}});
         continue;
       }
       const messageId=id(message.msgId),type=message.msgType||'webchat';
       if(!messageId||!sender||/signal|e2ee|pcloud/i.test(String(type)))continue;
       const cliMsgId=id(message.cliMsgId);
       let normalized=typeof content==='string'?content.slice(0,4000):null,media={};
-      if(content&&typeof content==='object'){
+      const structuredKeys=['oriUrl','hdUrl','normalUrl','url','stickerUrl','thumbUrl','thumb','href','fileUrl','downloadUrl','params','catId','action','normal','thumbnail'];
+      const structuredContent=content&&typeof content==='object'?content:(contentObj&&!Array.isArray(contentObj)&&structuredKeys.some(k=>Object.hasOwn(contentObj,k))?contentObj:null);
+      if(structuredContent){
         normalized={};
-        for(const key of ['text','title','caption','description','fileName','id','catId','type'])if(['string','number'].includes(typeof content[key]))normalized[key]=typeof content[key]==='string'?content[key].slice(0,4000):content[key];
-        let params={}; try {params=typeof content.params==='string'?JSON.parse(content.params):content.params || {};}catch{}
-        for(const source of [content,params,content.normal]) for(const key of ['oriUrl','hdUrl','hd','normalUrl','url','stickerUrl','thumbUrl','thumb','href','fileUrl','downloadUrl']){const outKey=key==='hd'?'hdUrl':key;if(typeof source?.[key]==='string'&&source[key].length<=8192&&source[key].startsWith('https://')&&!media[outKey])media[outKey]=source[key];}
+        for(const key of ['text','title','caption','description','fileName','id','catId','type'])if(['string','number'].includes(typeof structuredContent[key]))normalized[key]=typeof structuredContent[key]==='string'?structuredContent[key].slice(0,4000):structuredContent[key];
+        let params={}; try {params=typeof structuredContent.params==='string'?JSON.parse(structuredContent.params):structuredContent.params || {};}catch{}
+        for(const source of [structuredContent,params,structuredContent.normal,structuredContent.thumbnail]) for(const key of ['oriUrl','hdUrl','hd','normalUrl','url','stickerUrl','thumbUrl','thumb','href','fileUrl','downloadUrl']){const outKey=key==='hd'?'hdUrl':(source===structuredContent.thumbnail&&key==='url'?'thumbUrl':key);if(typeof source?.[key]==='string'&&source[key].length<=8192&&source[key].startsWith('https://')&&!media[outKey])media[outKey]=source[key];}
         if(normalized.id!=null&&/^\d{1,128}$/.test(String(normalized.id))&&normalized.catId!=null&&!media.stickerUrl){media.stickerUrl=`https://zalo-api.zadn.vn/api/emoticon/sticker/webpc?eid=${String(normalized.id)}&size=130`;}
         const hasText=['text','title','caption','description'].some(k=>typeof normalized[k]==='string'&&normalized[k].trim());
         if(!hasText&&!Object.keys(media).length){
-          const actionName=String(content.action||'').trim();
+          const actionName=String(structuredContent.action||'').trim();
           const pTitle=params&&typeof params==='object'?String(params.title||params.desc||params.description||'').trim():'';
           if(actionName==='zinstant.bankcard')normalized.text='[Thẻ ngân hàng]'+(pTitle?' '+pTitle.slice(0,200):'');
           else if(type==='chat.webcontent'||actionName.startsWith('zinstant.'))normalized.text=pTitle?pTitle.slice(0,4000):(actionName?`[Thẻ tương tác: ${actionName.slice(0,64)}]`:'[Nội dung thẻ]');

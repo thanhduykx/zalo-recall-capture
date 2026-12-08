@@ -64,8 +64,9 @@ export class CdpPipe extends EventEmitter {
         if (message.error) pending.reject(new Error(message.error.message));
         else pending.resolve(message.result);
       } else if (message.method === 'Target.detachedFromTarget') {
-        const session = this.sessions.get(message.params.sessionId);
-        this.sessions.delete(message.params.sessionId);
+        const sid = message.params?.sessionId;
+        const session = sid ? this.sessions.get(sid) : undefined;
+        if (sid) this.sessions.delete(sid);
         session?.onClose();
       } else if (message.sessionId) {
         this.sessions.get(message.sessionId)?.onMessage(message);
@@ -92,6 +93,14 @@ export class CdpPipe extends EventEmitter {
     const { sessionId } = await this.request('Target.attachToTarget', { targetId, flatten: true });
     this.sessions.set(sessionId, { onMessage, onClose });
     return sessionId;
+  }
+
+  detach(sessionId) {
+    if (!sessionId) return;
+    this.sessions.delete(sessionId);
+    if (!this.closed) {
+      this.request('Target.detachFromTarget', { sessionId }).catch(() => {});
+    }
   }
 
   fail(error) {

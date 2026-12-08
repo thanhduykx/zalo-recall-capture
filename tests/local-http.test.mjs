@@ -31,6 +31,7 @@ test('update POST accepts only the explicit route with local Origin and JSON con
     assert.equal(await send({Origin:`http://127.0.0.1:${port}`,'Content-Type':'text/plain'}),403);
     assert.equal(await send({Origin:'https://foreign.example','Content-Type':'application/json'}),403);
     assert.equal(await send({Origin:`http://127.0.0.1:${port}`,'Content-Type':'application/json'}),200);
+    assert.equal(await send({Origin:`http://127.0.0.1:${port}`,'Content-Type':'application/json; charset=utf-8'}),200);
   }finally{await new Promise(resolve=>server.close(resolve));}
 });
 test('cross-site image access is limited to one tokenized media route and Zalo origins',async()=>{
