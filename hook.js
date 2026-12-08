@@ -118,10 +118,18 @@
   function isExplicitUndo(m) {
     if (!m || typeof m !== "object") return false;
     if (m.isUndo === true || m.isRecalled === true || m.recalled === true || m.undo === true) return true;
-    if (m.e2eeStatus === 3007) return true;
+    if (m.e2eeStatus === 3007 || m.e2eeStatus === "3007") return true;
+    const c = contentOf(m);
+    if (c && typeof c === "object" && "deleteMsg" in c) return true;
+    if (typeof c === "string" && c.startsWith("{") && c.includes('"deleteMsg"')) {
+      try {
+        const parsed = JSON.parse(c);
+        if (parsed && typeof parsed === "object" && "deleteMsg" in parsed) return true;
+      } catch {}
+    }
     const mt = msgTypeOf(m);
     const mtl = mt != null ? String(mt).toLowerCase() : "";
-    if (mt === -27 || mt === -28 || mtl === "chat.undo" || mtl === "chat.delete.everyone" || mtl === "chat.delete" || mtl === "chat.vanish") return true;
+    if (mt === 20 || mt === -27 || mt === -28 || mtl === "20" || mtl === "-27" || mtl === "-28" || mtl === "chat.undo" || mtl === "chat.delete.everyone" || mtl === "chat.delete" || mtl === "chat.vanish") return true;
     const st = typeof m.status === "string" ? m.status.toLowerCase() : "";
     if (st === "recalled" || st === "undo" || st === "unsent" || st === "deleted") return true;
     const act = typeof m.action === "string" ? m.action.toLowerCase() : "";
@@ -131,11 +139,11 @@
 
   function recallReasonOf(m) {
     if (!m || typeof m !== "object") return "undo";
-    if (m.e2eeStatus === 3007) return "e2ee_undo";
+    if (m.e2eeStatus === 3007 || m.e2eeStatus === "3007") return "e2ee_undo";
     const mt = msgTypeOf(m);
     const mtl = mt != null ? String(mt).toLowerCase() : "";
-    if (mt === -27 || mtl === "chat.delete.everyone") return "delete_everyone";
-    if (mt === -28 || mtl === "chat.vanish") return "vanish";
+    if (mt === -27 || mtl === "-27" || mtl === "chat.delete.everyone") return "delete_everyone";
+    if (mt === -28 || mtl === "-28" || mtl === "chat.vanish") return "vanish";
     if (mtl === "chat.delete") return "delete";
     return "undo";
   }
@@ -184,6 +192,19 @@
       for (const k of MEDIA_URL_KEYS) {
         if (typeof c[k] === "string" && /^https?:/i.test(c[k])) return false;
       }
+      if ((c.normal && typeof c.normal.url === "string" && /^https?:/i.test(c.normal.url)) ||
+          (c.thumbnail && typeof c.thumbnail.url === "string" && /^https?:/i.test(c.thumbnail.url))) {
+        return false;
+      }
+      if (c.params != null) {
+        let params = null;
+        try { params = typeof c.params === "string" ? JSON.parse(c.params) : c.params; } catch {}
+        if (params && typeof params === "object") {
+          for (const k of ["oriUrl", "hdUrl", "hd", "normalUrl", "fileUrl", "downloadUrl", "url"]) {
+            if (typeof params[k] === "string" && /^https?:/i.test(params[k])) return false;
+          }
+        }
+      }
       if (c.id != null && c.catId != null) return false;
       const s = c.title || c.text || c.caption || c.description || "";
       return !s || PLACEHOLDER.test(String(s));
@@ -200,8 +221,9 @@
       try {
         params = typeof msg.params === "string" ? JSON.parse(msg.params) : msg.params || {};
       } catch {}
-      for (const k of ["oriUrl", "hdUrl", "normalUrl", "fileUrl", "downloadUrl", "url"]) {
-        if (typeof params[k] === "string" && /^https?:/i.test(params[k])) u[k] = params[k];
+      for (const k of ["oriUrl", "hdUrl", "hd", "normalUrl", "fileUrl", "downloadUrl", "url"]) {
+        const outKey = k === "hd" ? "hdUrl" : k;
+        if (!u[outKey] && typeof params[k] === "string" && /^https?:/i.test(params[k])) u[outKey] = params[k];
       }
       const mid = idOf(m);
       const rendered = mid ? renderedMedia.get(mid) : null;
@@ -508,7 +530,7 @@
   const prev = new Map();
   const convSig = new Map();
   const convPrevIds = new Map();
-  const learnedUndoTypes = new Set([20, -27, -28, "chat.undo", "chat.delete.everyone", "chat.vanish"]);
+  const learnedUndoTypes = new Set([20, "20", -27, "-27", -28, "-28", "chat.undo", "chat.delete.everyone", "chat.vanish"]);
 
   const originals = (window.__zcapOriginals = window.__zcapOriginals || new Map());
   function mediaKindOfMsg(mt, c) {
@@ -519,28 +541,49 @@
     if (["2", "5", "7", "11", "2503"].includes(s) || /photo|image|gif|doodle/.test(s)) return "image";
     return "file";
   }
+  function bestMediaUrl(media, c) {
+    if (media && typeof media === "object") {
+      for (const k of ["oriUrl", "hdUrl", "normalUrl", "url", "stickerUrl", "thumbUrl", "thumb"]) {
+        if (typeof media[k] === "string" && /^https:\/\//i.test(media[k])) return media[k];
+      }
+    }
+    if (c && typeof c === "object" && c.id != null && /^\d{1,128}$/.test(String(c.id)) && c.catId != null) {
+      return "https://zalo-api.zadn.vn/api/emoticon/sticker/webpc?eid=" + String(c.id) + "&size=130";
+    }
+    return undefined;
+  }
   function rememberOriginal(m) {
     const id = idOf(m);
     if (!id) return;
     const c = contentOf(m);
     const mt = msgTypeOf(m);
     if (isEmpty(c) || isExplicitUndo(m) || (mt != null && learnedUndoTypes.has(mt))) return;
-    const text = typeof c === "string" ? c : c.title || c.text || c.caption || "";
+    const text = typeof c === "string" ? c : c.title || c.text || c.caption || c.description || "";
     const media = mediaUrls(m);
+    const remoteUrl = bestMediaUrl(media, c);
     const previous = originals.get(id);
+    const hasLocalSeed = !!(previous && previous.mediaPort && previous.mediaToken && previous.mediaUrl);
+    const detectedKind = mediaKindOfMsg(mt, c);
+    const preservedKind = detectedKind === "file" && previous && previous.mediaKind && previous.mediaKind !== "file" ? previous.mediaKind : detectedKind;
     const entry = {
       content: text || (previous && previous.content) || "",
-      hasMedia: !!media || !!(previous && previous.hasMedia),
-      mediaKind: mediaKindOfMsg(mt, c),
-      dName: displayNameOf(m),
+      hasMedia: !!media || !!remoteUrl || !!(previous && previous.hasMedia),
+      mediaKind: preservedKind,
+      mediaPort: hasLocalSeed ? previous.mediaPort : undefined,
+      mediaToken: hasLocalSeed ? previous.mediaToken : undefined,
+      mediaUrl: hasLocalSeed ? previous.mediaUrl : remoteUrl || (previous && previous.mediaUrl) || undefined,
+      mediaFallbackUrl: hasLocalSeed
+        ? (previous && previous.mediaFallbackUrl) || remoteUrl
+        : (previous && previous.mediaFallbackUrl) || undefined,
+      dName: displayNameOf(m) || (previous && previous.dName),
       msgType: mt,
-      fromUid: fromUidOf(m),
+      fromUid: fromUidOf(m) || (previous && previous.fromUid),
     };
     originals.set(id, entry);
     if (m.cliMsgId != null && String(m.cliMsgId) !== "" && String(m.cliMsgId) !== id) {
       const cliKey = String(m.cliMsgId);
       const prevCli = originals.get(cliKey);
-      if (!prevCli || (!prevCli.content && !prevCli.hasMedia) || (!prevCli.mediaUrl && entry.content)) {
+      if (!prevCli || (!prevCli.content && !prevCli.hasMedia) || (!prevCli.mediaUrl && (entry.mediaUrl || entry.content))) {
         originals.set(cliKey, entry);
       }
     }
@@ -634,6 +677,7 @@
         const p = prev.get(id);
         if (!p) {
           prev.set(id, { c: cStr, empty, t: mt, convId });
+          if (prev.size > 20000) prev.delete(prev.keys().next().value);
           if (!empty) {
             send("msg", pack(m, convId));
             emitFlow("state_msg", { convId, msgId: id, msgType: mt, fromUid: fromUidOf(m) });
@@ -642,6 +686,7 @@
               type: "HISTORY_RECALL",
               recallReason: recallReasonOf(m),
               msgIds: [id],
+              cliMsgIds: m.cliMsgId != null && String(m.cliMsgId) !== "" ? [String(m.cliMsgId)] : undefined,
               conversationId: String(convId),
               sentAt: tsOf(m),
               fromUid: fromUidOf(m),
@@ -664,6 +709,7 @@
             type: recallKind,
             recallReason: recallReasonOf(m),
             msgIds: [id],
+            cliMsgIds: m.cliMsgId != null && String(m.cliMsgId) !== "" ? [String(m.cliMsgId)] : undefined,
             conversationId: String(convId),
             newMsgType: mt,
             prevMsgType: p.t,
@@ -676,6 +722,7 @@
           send("recall", {
             type: "TYPE_FLIP_RECALL",
             msgIds: [id],
+            cliMsgIds: m.cliMsgId != null && String(m.cliMsgId) !== "" ? [String(m.cliMsgId)] : undefined,
             conversationId: String(convId),
             newMsgType: mt,
             prevMsgType: p.t,
@@ -789,17 +836,20 @@
             }
           }
         }
-        if (out.length) return out;
+        if (out.length) break;
       }
       f = f.return;
       d++;
     }
-    // DOM ID fallback only if the 45-level React fiber walk found no message IDs.
+    // Also collect DOM bb_msg_id_* fallback (often cliMsgId) when not already present.
     let cur = el;
     for (let depth = 0; cur && depth < 10; depth++) {
       const domId = cur.id || (cur.getAttribute && cur.getAttribute("id")) || "";
       const m = /^bb_msg_id_([A-Za-z0-9_-]+)$/.exec(String(domId));
-      if (m) return [m[1]];
+      if (m) {
+        add(m[1]);
+        break;
+      }
       cur = cur.parentElement;
     }
     return out;
@@ -829,7 +879,10 @@
   function findUndoElements() {
     const found = new Set();
     const classic = document.querySelectorAll("span.undo-message");
-    classic.forEach((el) => found.add(el));
+    classic.forEach((el) => {
+      if (el.closest && el.closest(".conv-item")) return;
+      found.add(el);
+    });
     const candidates = document.querySelectorAll("span, p, div");
     for (let i = 0; i < candidates.length; i++) {
       const el = candidates[i];
@@ -871,14 +924,17 @@
         (o && o.mediaFallbackUrl) || "",
         (o && o.mediaPort) || 0,
       ]);
-      if (s.getAttribute("data-zcap") === signature) return;
-      s.setAttribute("data-zcap", signature);
       const host = s.parentElement || s;
-      if (host.querySelectorAll) {
-        for (const old of host.querySelectorAll(".zcap-restored")) {
-          const oldId = (old && old.dataset && old.dataset.messageId) || (old && old.getAttribute && old.getAttribute("data-message-id"));
-          if (old && old.remove && (!oldId || oldId === String(id))) old.remove();
-        }
+      const existingBoxes = host.querySelectorAll ? [...host.querySelectorAll(".zcap-restored")] : [];
+      const hasMatchingBox = existingBoxes.some((old) => {
+        const oldId = (old && old.dataset && old.dataset.messageId) || (old && old.getAttribute && old.getAttribute("data-message-id"));
+        return oldId === String(id);
+      });
+      if (s.getAttribute("data-zcap") === signature && hasMatchingBox) return;
+      s.setAttribute("data-zcap", signature);
+      for (const old of existingBoxes) {
+        const oldId = (old && old.dataset && old.dataset.messageId) || (old && old.getAttribute && old.getAttribute("data-message-id"));
+        if (old && old.remove && (!oldId || oldId === String(id) || ids.includes(String(oldId)))) old.remove();
       }
       const box = document.createElement("span");
       if (box.dataset) box.dataset.messageId = String(id);
@@ -921,21 +977,37 @@
         const local = allowedUrl(o.mediaUrl);
         const fallback = allowedUrl(o.mediaFallbackUrl);
         if (local) {
+          let triedFallback = false;
           image.src = local;
           image.onerror = () => {
+            if (!triedFallback && fallback) {
+              triedFallback = true;
+              image.src = fallback;
+              return;
+            }
             image.onerror = null;
-            if (fallback) image.src = fallback;
-            else image.replaceWith(document.createTextNode("Không tải được tệp media đã lưu."));
+            image.replaceWith(document.createTextNode("Không tải được tệp media đã lưu."));
           };
           box.appendChild(image);
         } else if (fallback) {
           image.src = fallback;
+          image.onerror = () => {
+            image.onerror = null;
+            image.replaceWith(document.createTextNode("Không tải được tệp media đã lưu."));
+          };
           box.appendChild(image);
         } else {
           box.appendChild(document.createTextNode(o.mediaKind === "sticker" ? "Sticker đã thu hồi" : "Ảnh đã thu hồi"));
         }
       } else if (o && o.hasMedia) {
-        box.appendChild(document.createTextNode(o.mediaKind === "video" ? "Video đã ghi nhận trong kho." : "Tệp đã ghi nhận trong kho."));
+        if (o.content) box.appendChild(document.createElement("br"));
+        const mediaLabel =
+          o.mediaKind === "video"
+            ? "Video đã ghi nhận trong kho."
+            : o.mediaKind === "audio"
+              ? "Tin nhắn thoại đã ghi nhận trong kho."
+              : "Tệp đã ghi nhận trong kho.";
+        box.appendChild(document.createTextNode(mediaLabel));
       }
       if ((o && o.content) || (o && o.hasMedia)) {
         // Recovered content rendered inside bubble
@@ -1012,6 +1084,7 @@
           const key = cid + "\u0000" + prior;
           if (!sidebarReported.has(key)) {
             sidebarReported.add(key);
+            if (sidebarReported.size > 5000) sidebarReported.delete(sidebarReported.values().next().value);
             send("recall", { type: "SIDEBAR_RECALL", conversationId: cid, convName: name, originalText: prior });
             emitFlow("sidebar_recall", { convId: cid, convName: name });
           }

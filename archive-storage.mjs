@@ -62,8 +62,25 @@ export class RecordWriter {
 
 export async function atomicJson(filename, value) {
   const temporary = filename + '.pending';
-  await fs.promises.writeFile(temporary, JSON.stringify(value));
-  await fs.promises.rename(temporary, filename);
+  const payload = JSON.stringify(value);
+  await fs.promises.writeFile(temporary, payload);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      await fs.promises.rename(temporary, filename);
+      return;
+    } catch (error) {
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes(error?.code) || attempt === 4) {
+        if (!['EPERM', 'EBUSY', 'EACCES'].includes(error?.code)) {
+          await fs.promises.rm(temporary, { force: true }).catch(() => {});
+          throw error;
+        }
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  }
+  await fs.promises.writeFile(filename, payload);
+  await fs.promises.rm(temporary, { force: true }).catch(() => {});
 }
 
 export async function listFiles(directory) {
@@ -71,8 +88,12 @@ export async function listFiles(directory) {
   for (const entry of await fs.promises.readdir(directory, {withFileTypes:true})) {
     if (!entry.isFile() || entry.name === '.gitkeep') continue;
     const filename = path.join(directory,entry.name);
-    const stat = await fs.promises.stat(filename);
-    files.push({name:entry.name, size:stat.size, mtime:stat.mtimeMs});
+    try {
+      const stat = await fs.promises.stat(filename);
+      files.push({name:entry.name, size:stat.size, mtime:stat.mtimeMs});
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+    }
   }
   return files;
 }
@@ -82,7 +103,13 @@ export async function trimCache(directory, maximumBytes) {
   let bytes = files.reduce((sum,file)=>sum+file.size,0), removed = 0;
   for (const file of files) {
     if (bytes <= maximumBytes) break;
-    await fs.promises.unlink(path.join(directory,file.name)); bytes -= file.size; removed++;
+    try {
+      await fs.promises.unlink(path.join(directory,file.name));
+      bytes -= file.size; removed++;
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+      bytes -= file.size;
+    }
   }
   return {bytes,removed};
 }

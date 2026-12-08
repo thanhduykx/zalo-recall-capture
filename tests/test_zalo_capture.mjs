@@ -640,3 +640,95 @@ test("overlay ignores host DOM fiber id (mtc-*/bb_msg_id_*), resolves via parent
   assert.ok(overlayB);
   assert.equal(overlayB.children[0].textContent, "🔓 Tin gốc qua cliMsgId DOM");
 });
+
+test("overlay preserves seeded media URLs across rememberOriginal, deduplicates cliMsgId->msgId box upgrades, skips sidebar undo-message, and combines fiber+DOM IDs", () => {
+  const sidebarRow = makeFakeElement("div", { className: "conv-item" });
+  const sidebarUndo = makeFakeElement("span", {
+    className: "undo-message",
+    text: "Tin nhắn đã được thu hồi",
+    fiber: { memoizedProps: { data: { msgId: "501" } }, return: null },
+  });
+  sidebarRow.appendChild(sidebarUndo);
+
+  const chatHost = makeFakeElement("div", { className: "card", attrs: { id: "bb_msg_id_1799000501" } });
+  chatHost.id = "bb_msg_id_1799000501";
+  const chatUndo = makeFakeElement("span", {
+    className: "undo-message",
+    text: "Tin nhắn đã được thu hồi",
+    fiber: { memoizedProps: { data: { msgId: "501" } }, return: null },
+  });
+  chatHost.appendChild(chatUndo);
+
+  // Give remove() to fake elements produced by createElement
+  const origQuery = chatHost.querySelectorAll.bind(chatHost);
+  chatHost.querySelectorAll = (sel) => origQuery(sel);
+
+  const h = createHarness(
+    {
+      conversations: {
+        alls: {
+          c1: {
+            messages: [
+              { msgId: "502", cliMsgId: "1799000502", fromUid: "u1", msgType: 2, serverTime: 100, message: { title: "", oriUrl: "https://photo.zdn.vn/live.jpg" } },
+            ],
+          },
+        },
+      },
+    },
+    [sidebarRow, chatHost]
+  );
+
+  // 1. Live photo captured by rememberOriginal must populate mediaUrl directly
+  assert.equal(h.sandbox.__zcapOriginals.get("502").mediaUrl, "https://photo.zdn.vn/live.jpg");
+
+  // 2. Seed local inline media for 502, then trigger rescan/rememberOriginal -> local mediaUrl/Port/Token must survive!
+  const token = "a".repeat(64);
+  h.sandbox.__zcapSeed({
+    "502": {
+      content: "", hasMedia: true, mediaKind: "image", mediaPort: 9333, mediaToken: token,
+      mediaUrl: `http://127.0.0.1:9333/inline-media/${token}/502.jpg`,
+      mediaFallbackUrl: "https://photo.zdn.vn/live.jpg",
+    },
+  });
+  h.setState({
+    conversations: {
+      alls: {
+        c1: {
+          messages: [
+            { msgId: "502", cliMsgId: "1799000502", fromUid: "u1", msgType: 2, serverTime: 100, message: { title: "edited", oriUrl: "https://photo.zdn.vn/live.jpg" } },
+          ],
+        },
+      },
+    },
+  });
+  h.rescan();
+  const afterRescan = h.sandbox.__zcapOriginals.get("502");
+  assert.equal(afterRescan.mediaUrl, `http://127.0.0.1:9333/inline-media/${token}/502.jpg`);
+  assert.equal(afterRescan.mediaPort, 9333);
+  assert.equal(afterRescan.mediaToken, token);
+  assert.equal(afterRescan.content, "edited");
+
+  // 3. msgIdsOfNode must return BOTH fiber msgId and DOM bb_msg_id_* fallback
+  assert.deepEqual([...h.sandbox.__zcapDebug.msgIdsOfNode(chatUndo)], ["501", "1799000501"]);
+
+  // 4. First enhance: missing original -> renders missing box; sidebar .conv-item must NOT get an overlay!
+  // Patch createElement so created spans support .remove()
+  const origCreate = h.document.createElement;
+  h.document.createElement = (tag) => {
+    const el = origCreate(tag);
+    el.remove = () => {
+      if (el.parentElement) el.parentElement.children = el.parentElement.children.filter((c) => c !== el);
+    };
+    return el;
+  };
+  h.enhance();
+  assert.equal(sidebarRow.children.filter((c) => c.className.includes("zcap-restored")).length, 0, "sidebar .conv-item must never receive overlay");
+  assert.equal(chatHost.children.filter((c) => c.className.includes("zcap-restored")).length, 1);
+
+  // 5. Seed original by cliMsgId (second ID) -> previous box (data-message-id=501) must be replaced, not duplicated!
+  h.sandbox.__zcapSeed({ "1799000501": { content: "Recovered via cliMsgId", hasMedia: false } });
+  h.enhance();
+  const boxes = chatHost.children.filter((c) => c.className.includes("zcap-restored"));
+  assert.equal(boxes.length, 1, "must replace prior missing box instead of duplicating");
+  assert.equal(boxes[0].children[0].textContent, "🔓 Recovered via cliMsgId");
+});

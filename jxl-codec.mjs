@@ -48,6 +48,13 @@ export async function jxlToPng(absPath, cacheDir, maxW) {
     img = await _resize(img, { width: maxW, height: h });
   }
   const png = await _encode(img);
-  fs.writeFileSync(outPath, Buffer.from(png));
+  const tmpPath = `${outPath}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    fs.writeFileSync(tmpPath, Buffer.from(png));
+    fs.renameSync(tmpPath, outPath);
+  } catch (error) {
+    try { fs.unlinkSync(tmpPath); } catch {}
+    if (!fs.existsSync(outPath)) throw error;
+  }
   return outPath;
 }

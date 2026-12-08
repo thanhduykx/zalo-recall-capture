@@ -99,7 +99,7 @@ if (-not $cdpUp) {
   } catch {
     if ($Transport -eq 'Tcp') { throw }
     Write-Host "[!] $($_.Exception.Message)" -ForegroundColor Yellow
-    Start-ZaloPipeAgent -Executable $exe -Repository $here -ViewerPort $ViewerPort
+    Start-ZaloPipeAgent -Executable $exe -Repository $here -ViewerPort $ViewerPort -Background:$Background
     return
   }
   $cdpUp = $true

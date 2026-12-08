@@ -214,7 +214,7 @@ function filterParams() {
   const params = new URLSearchParams();
   for (const [key,id] of [['from','date-from'],['to','date-to']]) {
     const value = $(id).value;
-    if(value) params.set(key,String(Date.parse(value+'+07:00')));
+    if(value) {const parsed=Date.parse(value+'+07:00'); if(Number.isFinite(parsed)) params.set(key,String(parsed));}
   }
   for (const [key,id] of [['conversation','conversation-filter'],['kind','content-filter'],['sort','sort-filter']]) if($(id).value) params.set(key,$(id).value);
   const invalid = params.has('from') && params.has('to') && Number(params.get('from')) > Number(params.get('to'));
@@ -239,7 +239,7 @@ function renderRecall() {
   const query=queries.recall.toLocaleLowerCase('vi'), filter=$('recall-filter').value, params=filterParams();
   const rows=recallRows.filter(({item,event})=>{
     const time=selectedTime(item,event);
-    return (filter==='all'||rowState(item)===filter) && (!$('unread-only').checked || !seenRecalls.has(recallKey(item,event))) && (!query || [item.text,item.fromName,item.from,conversationLabel(item,event),...(item.links||[])].some(value=>String(value||'').toLocaleLowerCase('vi').includes(query)))
+    return (filter==='all'||rowState(item)===filter) && (!$('unread-only').checked || !seenRecalls.has(recallKey(item,event))) && (!query || [item.text,item.fromName,item.from,item.fileName,item.convName,item.conversationId,event.conversationId,conversationLabel(item,event),...(item.links||[])].some(value=>String(value||'').toLocaleLowerCase('vi').includes(query)))
       && (!params.has('from') || time && time>=Number(params.get('from'))) && (!params.has('to') || time && time<=Number(params.get('to')))
       && (!params.has('conversation') || (item.conversationId||event.conversationId)===params.get('conversation'))
       && (!params.has('kind') || (params.get('kind')==='link' ? item.links?.length : item.mediaKind===params.get('kind') && !!item.media));
@@ -291,8 +291,9 @@ async function load(options = {}) {
     showConnection(stats);serverUnread=typeof stats.unread==='number'?stats.unread:null;updateUnread();
     if(options.automatic && stats.revision && stats.revision===loadedRevision && stats.seenRevision===loadedSeenRevision){$('error').hidden=true;return;}
     if(options.automatic && stats.revision && loadedRevision && stats.revision!==loadedRevision && window.scrollY>200){pendingRevision=stats.revision;$('new-items').hidden=false;return;}
-    if(options.more && loadedRevision && stats.revision && stats.revision!==loadedRevision){options.more=false;options.automatic=true;}
-    if(options.more)pageLimit+=100;else if(!options.automatic && !options.keepLimit)pageLimit=100;
+    const wantMore=!!options.more;
+    if(wantMore && loadedRevision && stats.revision && stats.revision!==loadedRevision){options.more=false;options.automatic=true;}
+    if(wantMore)pageLimit+=(selected==='media'?200:100);else if(!options.automatic && !options.keepLimit)pageLimit=(selected==='media'?200:100);
     const params=filterParams();if(stats.revision)params.set('snapshot',stats.revision);params.set('q',queries[selected]);params.set('limit',String(selected==='media'?200:100));params.set('offset','0');
     if(selected==='recall'){params.set('state',$('recall-filter').value);params.set('unread',$('unread-only').checked?'1':'0');params.set('time',$('time-filter').value);}
     if(selected==='media'){params.set('kind',$('content-filter').value||$('media-filter').value);params.set('offset',String(options.more?mediaItems.length:0));}
@@ -339,7 +340,8 @@ async function updateRequest(endpoint,input={}) {
   };
   let response=await send();
   if(response.status===403){updateRequestToken=null;response=await send();}
-  const payload=await response.json();if(!response.ok)throw new Error(payload.error || 'Chưa thực hiện được cập nhật.');return payload;
+  let payload={};try{payload=await response.json();}catch{}
+  if(!response.ok)throw new Error(payload.error || 'Chưa thực hiện được cập nhật.');return payload;
 }
 $('check-update').addEventListener('click',async()=>{
   const check=++updateCheck, cancelled=()=>check!==updateCheck||!$('update-dialog').open;
@@ -360,11 +362,12 @@ async function installUpdate({target,latest}){
     await updateRequest('/api/update/apply',{target});
     for(let attempt=0;attempt<150;attempt++){
       await new Promise(resolve=>setTimeout(resolve,2000));
-      try{const status=await readJson('/api/update/status',AbortSignal.timeout(3000));
-        $('update-message').textContent=status.message||'Đang cập nhật…';
-        if(status.phase==='complete'){location.reload();return;}
-        if(status.phase==='error')throw new Error(status.message);
-      }catch(error){if(error.message && !/fetch|network|timeout|abort|HTTP/i.test(error.message))throw error; $('update-message').textContent='Đang đợi ứng dụng kết nối lại…';}
+      let status;
+      try{status=await readJson('/api/update/status',AbortSignal.timeout(3000));}
+      catch(error){const transient=error && (['TimeoutError','AbortError','TypeError'].includes(error.name) || /fetch|network|time\s*out|timed\s*out|abort|HTTP/i.test(error.message||'')); if(!transient)throw error; $('update-message').textContent='Đang đợi ứng dụng kết nối lại…'; continue;}
+      $('update-message').textContent=status.message||'Đang cập nhật…';
+      if(status.phase==='complete'){location.reload();return;}
+      if(status.phase==='error')throw new Error(status.message || 'Cập nhật thất bại.');
     }
     throw new Error('Cập nhật mất nhiều thời gian. Mở lại app bằng shortcut để kiểm tra.');
   }finally{updating=false;$('close-update').disabled=false;}
@@ -394,7 +397,7 @@ for(const [id,endpoint,input] of [['save-cache-limit','/api/storage/settings',()
 $('restore-select').onclick=()=>$('restore-file').click();
 $('restore-file').onchange=()=>{const file=$('restore-file').files[0];$('restore-confirm').hidden=!file;$('restore-name').textContent=file?'Nhập bổ sung từ '+file.name+' ('+bytes(file.size)+')?':'';};
 $('restore-apply').onclick=async()=>{const file=$('restore-file').files[0];if(!file)return;const button=$('restore-apply');button.disabled=true;$('storage-close').disabled=true;$('storage-message').textContent='Đang kiểm tra và nhập bản sao lưu…';
-try{if(!updateRequestToken){const status=await readJson('/api/update/status',AbortSignal.timeout(8000));updateRequestToken=status.token;}const response=await fetch('/api/restore',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Zcap-Update-Token':updateRequestToken},body:file,signal:AbortSignal.timeout(600000)});const answer=await response.json();if(!response.ok)throw new Error(answer.error||'Khôi phục chưa hoàn tất.');$('restore-confirm').hidden=true;$('restore-file').value='';$('storage-message').textContent='Đã nhập '+number(answer.restored)+' bản ghi.';await storageInfo();await load();}catch(error){$('storage-message').textContent=error.message;}finally{button.disabled=false;$('storage-close').disabled=false;}};
+try{const sendRestore=async()=>{if(!updateRequestToken){const status=await readJson('/api/update/status',AbortSignal.timeout(8000));updateRequestToken=status.token;}return fetch('/api/restore',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Zcap-Update-Token':updateRequestToken},body:file,signal:AbortSignal.timeout(600000)});};let response=await sendRestore();if(response.status===403){updateRequestToken=null;response=await sendRestore();}let answer={};try{answer=await response.json();}catch{}if(!response.ok)throw new Error(answer.error||'Khôi phục chưa hoàn tất.');$('restore-confirm').hidden=true;$('restore-file').value='';$('storage-message').textContent='Đã nhập '+number(answer.restored)+' bản ghi.';await storageInfo();await load();}catch(error){$('storage-message').textContent=error.message;}finally{button.disabled=false;$('storage-close').disabled=false;}};
 $('storage-dialog').addEventListener('cancel',event=>{if($('restore-apply').disabled)event.preventDefault();});
 async function loadActivity() {
   $('activity-summary').textContent = 'Đang tải sự kiện và luồng giao thức…';

@@ -58,3 +58,29 @@ test('projectSocketMessages extracts ID-only sticker URL, params.hd, quote origi
   const wc=records.find(r=>r.data.msgId==='904').data;
   assert(wc.content.text.includes('[Thẻ ngân hàng]'));
 });
+test('projectSocketMessages parses stringified JSON media/sticker content, thumbnail.url, and stringified recall msgTypes',()=>{
+  const records=projectSocketMessages({data:{msgs:[
+    {msgId:'951',uidFrom:'12',idTo:'0',msgType:'chat.photo',content:JSON.stringify({title:'pic',thumbnail:{url:'https://photo.zdn.vn/t.jpg'}})},
+    {msgId:'952',uidFrom:'12',idTo:'0',msgType:'webchat',content:'{"plain":true}'},
+    {msgId:'953',uidFrom:'12',idTo:'0',msgType:'-27',content:{globalMsgId:'951'}},
+  ]}});
+  const photo=records.find(r=>r.data.msgId==='951').data;
+  assert.equal(photo.media.thumbUrl,'https://photo.zdn.vn/t.jpg');
+  const plain=records.find(r=>r.data.msgId==='952').data;
+  assert.equal(plain.content,'{"plain":true}');
+  const rec=records.find(r=>r.kind==='recall').data;
+  assert.equal(rec.recallReason,'delete_everyone');
+  assert.equal(rec.msgIds[0],'951');
+});
+test('projectSocketMessages extracts target ID from nested deleteMsg object and avoids stringifying object quotes',()=>{
+  const records=projectSocketMessages({data:{msgs:[
+    {msgId:'9999',cliMsgId:'99990',uidFrom:'12',idTo:'0',msgType:'webchat',ts:'1796722646496',content:{deleteMsg:{globalMsgId:'1001',cliMsgId:'17001'}}},
+    {msgId:'9998',uidFrom:'12',idTo:'0',msgType:'webchat',content:'reply',quote:{globalMsgId:'800',ownerId:'12',msg:{caption:'Photo caption'}}},
+  ]}});
+  const rec=records.find(r=>r.kind==='recall').data;
+  assert.equal(rec.msgIds[0],'1001');
+  assert.equal(rec.cliMsgIds[0],'17001');
+  assert.equal(rec.sentAt,1796722646496);
+  const reply=records.find(r=>r.data.msgId==='9998').data;
+  assert.equal(reply.quote.text,'Photo caption');
+});

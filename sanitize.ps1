@@ -7,13 +7,16 @@ $dataDir = Join-Path $here "data"
 Write-Host "[*] Dang don dep va xoa toan bo du lieu ca nhan trong data/..." -ForegroundColor Yellow
 
 if (Test-Path $dataDir) {
-    # Remove logs
+    # Remove logs & runtime state
     Remove-Item (Join-Path $dataDir "*.log") -Force -ErrorAction SilentlyContinue
     Remove-Item (Join-Path $dataDir "cdp-port.txt") -Force -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path $dataDir "web-cdp-port.txt") -Force -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path $dataDir "app-update.json") -Force -ErrorAction SilentlyContinue
 
     # Remove personal chat databases
-    Remove-Item (Join-Path $dataDir "messages.jsonl") -Force -ErrorAction SilentlyContinue
-    Remove-Item (Join-Path $dataDir "recalls.jsonl") -Force -ErrorAction SilentlyContinue
+    foreach ($db in @("messages.jsonl", "recalls.jsonl", "conversations.jsonl", "reactions.jsonl", "controls.jsonl", "flows.jsonl", "seen-recalls.jsonl")) {
+        Remove-Item (Join-Path $dataDir $db) -Force -ErrorAction SilentlyContinue
+    }
 
     # Clean media cache
     $mediaDir = Join-Path $dataDir "media"

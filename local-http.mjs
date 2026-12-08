@@ -25,7 +25,8 @@ export function protectLocalHandler(handler,{postPaths=[],postTypes={},allowCros
       if (request.headers['sec-fetch-site'] === 'cross-site' && !crossSiteGet) return reject(403,'Local access only');
       if (!['GET','HEAD'].includes(request.method)) {
         if(request.method!=='POST'||!postPaths.includes(request.url))return reject(405,'Method not allowed');
-        if(!request.headers.origin || request.headers['content-type']!==(postTypes[request.url] || 'application/json'))return reject(403,'Same-origin request with the expected content type required');
+        const mime = String(request.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+        if(!request.headers.origin || mime!==(postTypes[request.url] || 'application/json'))return reject(403,'Same-origin request with the expected content type required');
       }
       if (!request.url?.startsWith('/') || request.url.startsWith('//')) return reject(400,'Invalid request');
       decodeURIComponent(request.url); // Reject malformed escapes before routing.

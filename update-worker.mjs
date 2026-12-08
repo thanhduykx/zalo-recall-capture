@@ -38,6 +38,11 @@ try {
   currentStep = 'git';
   await state('installing', 'Đang cập nhật mã chương trình…');
   const applied = await applyFastForward(repository, target);
+  if (!applied) {
+    await state('complete', 'Đã ở bản mới nhất.');
+    await appendUpdateLog(repository, `[step=${currentStep}] already-up-to-date target=${target?.slice(0, 7)}`);
+    process.exit(0);
+  }
 
   currentStep = 'dependencies';
   if (applied && applied.depsChanged) {
@@ -68,11 +73,21 @@ try {
   }
 
   currentStep = 'syntax';
-  await execute(process.execPath, ['--check', path.join(repository, 'capture-agent.mjs')], { windowsHide: true, timeout: 10000 });
+  const syntaxTargets = [
+    'capture-agent.mjs', 'hook.js', 'app-update.mjs', 'cdp-messages.mjs', 'cdp-pipe.mjs',
+    'archive-storage.mjs', 'archive-query.mjs', 'archive-backup.mjs', 'recall-originals.mjs',
+    'message-media.mjs', 'media-download.mjs', 'message-time.mjs', 'local-http.mjs', 'mitm-transport.mjs',
+  ];
+  for (const file of syntaxTargets) {
+    const filePath = path.join(repository, file);
+    try { await fs.access(filePath); } catch { continue; }
+    await execute(process.execPath, ['--check', filePath], { windowsHide: true, timeout: 10000 });
+  }
 
   currentStep = 'restart';
   await state('restarting', 'Đang mở lại kết nối Zalo. Cửa sổ app sẽ tự tải lại…');
-  const powershell = path.join(process.env.WINDIR, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const winDir = process.env.WINDIR || process.env.SystemRoot || 'C:\\Windows';
+  const powershell = path.join(winDir, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const nodeBinDir = path.dirname(process.execPath);
   const pathEnv = nodeBinDir + path.delimiter + (process.env.PATH || '');
   try {
