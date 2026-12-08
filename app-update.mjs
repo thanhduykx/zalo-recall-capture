@@ -10,12 +10,21 @@ export async function gitUpdateCommand(repository,args) {
   try{return (await execute('git',['-C',repository,...args],{windowsHide:true,timeout:45000,maxBuffer:1024*1024,env:{...process.env,GIT_TERMINAL_PROMPT:'0'}})).stdout.trim();}
   catch{throw new UpdateError('Không thực hiện được thao tác Git. Kiểm tra Git và kết nối mạng.');}
 }
+// Unrelated local edits and extra files survive a fast-forward; only overlapping paths block it.
+async function overwrittenLocalFiles(repository,incomingRef) {
+  const list=async args=>(await gitUpdateCommand(repository,args)).split('\n').filter(Boolean);
+  const incoming=new Set(await list(['diff','--name-only','--no-renames','HEAD',incomingRef]));
+  if(!incoming.size)return [];
+  const local=[
+    ...await list(['diff','--name-only','--no-renames','HEAD']),
+    ...await list(['ls-files','--others','--exclude-standard']),
+  ];
+  return local.filter(file=>incoming.has(file));
+}
 export async function inspectUpdate(repository,{fetch=false,source=UPDATE_SOURCE}={}) {
   const branch=await gitUpdateCommand(repository,['branch','--show-current']);
   const current=await gitUpdateCommand(repository,['rev-parse','HEAD']);
-  const dirty=!!await gitUpdateCommand(repository,['status','--porcelain','--untracked-files=normal']);
   if(branch!=='main')throw new UpdateError('Chỉ cập nhật trực tiếp khi thư mục đang ở nhánh main.');
-  if(dirty)throw new UpdateError('Thư mục mã có thay đổi riêng. Hãy lưu/commit các thay đổi trước; công cụ không ghi đè.');
   if(fetch)await gitUpdateCommand(repository,['fetch','--no-tags',source,`main:${updateRef}`]);
   let latest;
   try{latest=await gitUpdateCommand(repository,['rev-parse',updateRef]);}
@@ -23,7 +32,9 @@ export async function inspectUpdate(repository,{fetch=false,source=UPDATE_SOURCE
   const mergeBase=await gitUpdateCommand(repository,['merge-base','HEAD',updateRef]);
   if(mergeBase!==current)throw new UpdateError('Nhánh main có commit riêng hoặc khác lịch sử. Cần cập nhật thủ công để giữ thay đổi.');
   const behind=Number(await gitUpdateCommand(repository,['rev-list','--count',`HEAD..${updateRef}`]));
-  return {current:current.slice(0,7),latest:latest.slice(0,7),target:latest,available:current!==latest,behind,checked:true};
+  const blocked=await overwrittenLocalFiles(repository,updateRef);
+  if(blocked.length)throw new UpdateError(`Bản mới sẽ ghi đè file bạn đã sửa: ${blocked.slice(0,5).join(', ')}. Hãy lưu/commit các file này trước.`);
+  return{current:current.slice(0,7),latest:latest.slice(0,7),target:latest,available:current!==latest,behind,checked:true};
 }
 export async function applyFastForward(repository,target,{source=UPDATE_SOURCE}={}) {
   if(!/^[a-f0-9]{40}$/.test(target||''))throw new UpdateError('Mã bản cập nhật không hợp lệ.');

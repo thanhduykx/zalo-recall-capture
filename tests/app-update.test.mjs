@@ -22,7 +22,19 @@ test('checked update fast-forwards a clean main, preserves data and refuses loca
     assert.equal(await fs.readFile(path.join(client,'app.txt'),'utf8'),'version two');
     assert.equal(await fs.readFile(path.join(client,'data','fixture.txt'),'utf8'),'private local fixture');
     assert.equal((await inspectUpdate(client,{fetch:true,source})).available,false);
-    await fs.writeFile(path.join(client,'app.txt'),'local change');await assert.rejects(inspectUpdate(client,{fetch:true,source}),/thay đổi riêng/);
+    // Unrelated local edits and extra files do not block an update and survive it.
+    await fs.writeFile(path.join(client,'.gitignore'),'data/\nlocal/\n');await fs.writeFile(path.join(client,'notes.md'),'my notes');
+    await fs.writeFile(path.join(source,'app.txt'),'version three');git(source,'commit','-am','synthetic second update');
+    const unrelated=await inspectUpdate(client,{fetch:true,source});await applyFastForward(client,unrelated.target,{source});
+    assert.equal(await fs.readFile(path.join(client,'app.txt'),'utf8'),'version three');
+    assert.equal(await fs.readFile(path.join(client,'.gitignore'),'utf8'),'data/\nlocal/\n');
+    assert.equal(await fs.readFile(path.join(client,'notes.md'),'utf8'),'my notes');
+    // Edited or untracked files that the new version also ships must never be overwritten.
+    await fs.writeFile(path.join(source,'app.txt'),'version four');await fs.writeFile(path.join(source,'notes.md'),'shipped notes');
+    git(source,'add','.');git(source,'commit','-m','synthetic overlapping update');
+    await assert.rejects(inspectUpdate(client,{fetch:true,source}),/ghi đè.*notes\.md/);
+    await fs.writeFile(path.join(client,'app.txt'),'local change');
+    await assert.rejects(inspectUpdate(client,{fetch:true,source}),/ghi đè.*app\.txt/);
     git(client,'add','app.txt');git(client,'commit','-m','synthetic local commit');await assert.rejects(inspectUpdate(client,{fetch:true,source}),/commit riêng/);
   }finally{
     const resolved=await fs.realpath(root);

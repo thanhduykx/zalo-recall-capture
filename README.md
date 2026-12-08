@@ -93,11 +93,11 @@ Công cụ chỉ có bản gốc nếu đã quan sát hoặc tìm thấy trong n
 
 ## Cập nhật và kiểm tra
 
-Trong app/web, chọn **Cập nhật** ở góc trên → **Kiểm tra bản mới** được thực hiện tự động trong hộp thoại → nếu có bản mới, chọn **Cập nhật và mở lại**. Chỉ thao tác kiểm tra không cài bản mới.
+Trong app/web, chọn **Cập nhật** ở góc trên: app kiểm tra và nếu có bản mới thì tự tải, cài rồi mở lại. Đóng hộp thoại khi còn đang kiểm tra để hủy.
 
-Cập nhật trực tiếp hiện hỗ trợ bản **git clone**, nhánh `main` sạch, có Git/Node/npm và đã cấu hình Desktop với kết nối pipe. Công cụ lấy nhánh main từ đúng repository chính thức, chỉ gộp tiến tới (fast-forward), không reset mã hay xóa `data/`. Có thay đổi/commit riêng, bản tải ZIP hoặc chế độ kết nối khác thì cần cập nhật thủ công. Không tự tin cậy CA hay thay đổi chế độ kết nối khi cập nhật.
+Cập nhật trực tiếp hiện hỗ trợ bản **git clone**, nhánh `main`, có Git/Node/npm và đã cấu hình Desktop với kết nối pipe. Công cụ lấy nhánh main từ đúng repository chính thức, chỉ gộp tiến tới (fast-forward), không reset mã hay xóa `data/`. File riêng không trùng với bản mới được giữ nguyên. Có file đã sửa trùng với bản mới, có commit riêng, bản tải ZIP hoặc chế độ kết nối khác thì cần cập nhật thủ công. Không tự tin cậy CA hay thay đổi chế độ kết nối khi cập nhật.
 
-Khi bạn chọn cài bản mới, mã được cập nhật, thư viện được cài với script vòng đời bị tắt, rồi agent/Zalo được mở lại. App sẽ tự tải lại khi kết nối sẵn sàng. Cần mạng và quyền ghi thư mục; nếu bước cài thư viện hoặc mở lại thất bại, hộp thoại báo chưa hoàn tất và có thể cần mở lại bằng shortcut. Không có rollback tự động; dữ liệu `data/` được giữ lại. Trạng thái cập nhật nằm ở `data/app-update.json`.
+Khi có bản mới, mã được cập nhật, thư viện được cài với script vòng đời bị tắt, rồi agent/Zalo được mở lại. App sẽ tự tải lại khi kết nối sẵn sàng. Cần mạng và quyền ghi thư mục; nếu bước cài thư viện hoặc mở lại thất bại, hộp thoại báo chưa hoàn tất và có thể cần mở lại bằng shortcut. Không có rollback tự động; dữ liệu `data/` được giữ lại. Trạng thái cập nhật nằm ở `data/app-update.json`.
 
 Nếu muốn cập nhật thủ công:
 

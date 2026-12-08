@@ -19,7 +19,7 @@ const events = [
 let fail = false;
 const sharedSeen = new Set();
 const fixtureKey=(event,item,index)=>JSON.stringify([event.type,event.at,event.conversationId||'',item.msgId||'',item.source||'',item.msgId?'':index]);
-let updateAvailable=true,updateStarted=false;
+let updateAvailable=false,updateStarted=false;
 let connection = {transport:'pipe',state:'connected',capturedThisRun:12,hookInstalled:true,zaloVersion:'26.11.20'};
 const server = http.createServer(async (request,response) => {
   const url = new URL(request.url,'http://localhost');
@@ -33,7 +33,7 @@ const server = http.createServer(async (request,response) => {
     if(input.all)events.forEach(event=>event.items.forEach((item,index)=>sharedSeen.add(fixtureKey(event,item,index))));else input.keys.forEach(key=>sharedSeen.add(key));
     payload={unread:events.reduce((sum,event)=>sum+event.items.filter((item,index)=>!sharedSeen.has(fixtureKey(event,item,index))).length,0)};
   }
-  else if(url.pathname==='/api/update/status')payload={token:'synthetic-ui-token',phase:'idle'};
+  else if(url.pathname==='/api/update/status')payload={token:'synthetic-ui-token',...(updateStarted?{phase:'error',message:'synthetic install stopped'}:{phase:'idle'})};
   else if(url.pathname==='/api/update/check')payload={available:updateAvailable,current:'1234567',latest:'7654321',target:'7'.repeat(40),behind:2};
   else if(url.pathname==='/api/update/apply'){updateStarted=true;payload={started:true};}
   else if (url.pathname === '/api/stats') payload = {messages:128,recalls:3,connection};
@@ -65,14 +65,14 @@ try {
   await page.locator('#auto').uncheck();
   assert.equal(await page.locator('#mark-all-read').isVisible(),true);
   assert((await page.locator('#mark-all-read').textContent()).includes('Đã đọc tất cả'));
-  await page.locator('#check-update').click();
-  await page.locator('#apply-update').waitFor({state:'visible'});
-  assert((await page.locator('#update-message').textContent()).includes('7654321'));
-  assert.equal(updateStarted,false,'Checking does not install an update');
-  await page.locator('#close-update').click();updateAvailable=false;
   await page.locator('#check-update').click();await page.waitForFunction(()=>document.querySelector('#update-message').textContent.includes('mới nhất'));
-  assert.equal(await page.locator('#apply-update').isVisible(),false);await page.locator('#close-update').click();
-  pass('clear mark-all-read control and in-app update check with a separate installation action');
+  assert.equal(updateStarted,false,'Nothing is installed when already up to date');
+  await page.locator('#close-update').click();updateAvailable=true;
+  await page.locator('#check-update').click();
+  await page.waitForFunction(()=>document.querySelector('#update-message').textContent.includes('synthetic install stopped'));
+  assert.equal(updateStarted,true,'One click installs an available update');
+  await page.locator('#close-update').click();
+  pass('clear mark-all-read control and one-click in-app update');
   fail=true;
   const unavailablePage=await context.newPage();
   await unavailablePage.goto(origin);
