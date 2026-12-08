@@ -582,6 +582,7 @@ class CDP {
 let originalSeedTimer=null;
 function scheduleOriginalSeeds(){if(originalSeedTimer)return;originalSeedTimer=setTimeout(()=>{originalSeedTimer=null;for(const cdp of attached.values())if(cdp.alive&&cdp.targetType==='page')cdp.seedOriginals().catch(()=>{});},150);}
 const attached = new Map(); // targetId -> CDP
+const targetBackoff = new Map(); // targetId -> { failures, retryAt }
 async function listTargets() {
   if (pipeBrowser) {
     const { targetInfos } = await pipeBrowser.request('Target.getTargets');
@@ -614,15 +615,27 @@ async function attachLoop() {
       connection.state = 'connected';
       if (lastErr) { log("CDP poll recovered"); lastErr = null; }
       if (!announced) { if (!pipeBrowser) await checkAppIsZalo(); log(`CDP up via ${TRANSPORT}; ${targets.length} targets`); announced = true; }
+      const targetIds = new Set(targets.map(t => t.id));
+      for (const staleId of targetBackoff.keys()) {
+        if (!targetIds.has(staleId)) targetBackoff.delete(staleId);
+      }
       for (const t of targets.sort((a,b)=>Number(b.type==='page')-Number(a.type==='page'))) {
         if (!['page','worker','shared_worker','service_worker'].includes(t.type)) continue;
         if (!t.webSocketDebuggerUrl) continue;
         if (attached.has(t.id)) { if (!attached.get(t.id).alive) attached.delete(t.id); else continue; }
+        const backoff = targetBackoff.get(t.id);
+        if (backoff && Date.now() < backoff.retryAt) continue;
         let label = 'renderer';
         try { label = path.basename(new URL(t.url).pathname).slice(0,40) || 'renderer'; } catch {}
         const cdp = new CDP(t.webSocketDebuggerUrl, t.id, label,t.type);
-        try { await cdp.connect(); await cdp.setup(); attached.set(t.id, cdp); log(`attached: ${label}`); }
-        catch (e) { log(`attach failed ${label}:`, e.message); }
+        try {
+          await cdp.connect(); await cdp.setup(); attached.set(t.id, cdp); targetBackoff.delete(t.id); log(`attached: ${label}`);
+        }
+        catch (e) {
+          const failures = (backoff?.failures || 0) + 1;
+          targetBackoff.set(t.id, { failures, retryAt: Date.now() + Math.min(120000, 15000 * (2 ** (failures - 1))) });
+          log(`attach failed ${label}:`, e.message);
+        }
       }
     } catch (e) {
       connection.state = 'disconnected';
@@ -700,21 +713,35 @@ function unreadCount(){
 async function markRead(keys){for(const key of keys)if(!seenRecalls.has(key)){seenRecalls.add(key);seenStream.write(JSON.stringify({key})+'\n');if(seenStream.pending.length>500)await seenStream.flush();}seenRevision++;}
 function buildSeed() {
   // Seed text and media render sources so recalled items can be shown in Zalo.
+  // Prioritize recalled IDs, then newest messages first so large archives keep recent items.
   const out = {};
   let n = 0;
-  for (const [id, m] of messages) {
-    if (n >= 8000) break;
+  const seedRecord = (id, m) => {
+    if (!m || out[id] || n >= 8000) return;
     const text = textOfMsg(m);
     const media = mediaView(m);
-    if (!text && !media.media) continue;
-    if (text && PLACEHOLDER_RE.test(text)) continue;
+    if (!text && !media.media) return;
+    if (text && PLACEHOLDER_RE.test(text)) return;
     const localName = typeof m.mediaLocal === 'string' ? path.basename(m.mediaLocal) : '';
     const localMediaUrl = /^[\w.-]+$/.test(localName) && ['image','sticker'].includes(media.mediaKind)
       ? `http://127.0.0.1:${VIEWER_PORT}/inline-media/${inlineMediaToken}/${encodeURIComponent(localName)}`
       : undefined;
     const remoteMediaUrl = mediaCandidates(m).find(trustedMediaUrl);
-    out[id] = {content:typeof text === 'string' ? text : '',hasMedia:!!media.media,mediaKind:media.mediaKind,mediaPort:localMediaUrl?VIEWER_PORT:undefined,mediaToken:localMediaUrl?inlineMediaToken:undefined,mediaUrl:localMediaUrl || remoteMediaUrl,mediaFallbackUrl:localMediaUrl ? remoteMediaUrl : undefined,dName:m.dName,fromUid:m.fromUid};
+    const entry = {content:typeof text === 'string' ? text : '',hasMedia:!!media.media,mediaKind:media.mediaKind,mediaPort:localMediaUrl?VIEWER_PORT:undefined,mediaToken:localMediaUrl?inlineMediaToken:undefined,mediaUrl:localMediaUrl || remoteMediaUrl,mediaFallbackUrl:localMediaUrl ? remoteMediaUrl : undefined,dName:m.dName,fromUid:m.fromUid};
+    out[id] = entry;
     n++;
+    if (m.cliMsgId && String(m.cliMsgId) !== String(id) && !out[String(m.cliMsgId)]) {
+      out[String(m.cliMsgId)] = entry;
+    }
+  };
+  for (const recalledId of recalledIds) {
+    if (n >= 8000) break;
+    seedRecord(String(recalledId), messages.get(String(recalledId)));
+  }
+  const allEntries = [...messages.entries()];
+  for (let i = allEntries.length - 1; i >= 0 && n < 8000; i--) {
+    const [id, m] = allEntries[i];
+    seedRecord(id, m);
   }
   return out;
 }
