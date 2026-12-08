@@ -28,12 +28,12 @@ test('disk write failure retains the pending batch and an explicit retry persist
   assert.equal(await fs.readFile(writer.filename,'utf8'),'{"id":1}\n');
 }));
 test('streamed archive backup round trips media and records; excludes settings and keys',()=>temporary(async directory=>{
-  const media=path.join(directory,'media');await fs.mkdir(media);const payload=Buffer.alloc(800000,37);await fs.writeFile(path.join(media,'photo.png'),payload);await fs.writeFile(path.join(media,'private.key'),'never-export');
+  const media=path.join(directory,'media');await fs.mkdir(media);const payload=Buffer.alloc(800000,37);await fs.writeFile(path.join(media,'photo.png'),payload);await fs.writeFile(path.join(media,'voice.aac'),Buffer.from('ADTS'));await fs.writeFile(path.join(media,'private.key'),'never-export');
   const chunks=[];const destination=new Writable({write(chunk,encoding,next){chunks.push(chunk);next();}});
-  await writeBackup(destination,{message:[{msgId:'1',content:'fixture',mediaLocal:'media/photo.png'}],recall:[],conversation:[],seen:[{key:'fixture-key'}]},media);
+  await writeBackup(destination,{message:[{msgId:'1',content:'fixture',mediaLocal:'media/photo.png'}],recall:[],conversation:[],seen:[{key:'fixture-key'}],reaction:[{targetMsgId:'1',fromUid:'2',rIcon:'/-heart',rType:5}],control:[{act:'join',conversationId:'99'}]},media);
   const compressed=Buffer.concat(chunks);assert(!gunzipSync(compressed).includes(Buffer.from('never-export')));
   const staged=await stageBackup(Readable.from([compressed]),directory);
-  assert.deepEqual(staged.files,['photo.png']);assert.equal(staged.records,2);assert.deepEqual(await fs.readFile(path.join(staged.directory,'photo.png')),payload);
+  assert.deepEqual(staged.files.sort(),['photo.png','voice.aac']);assert.equal(staged.records,4);assert.deepEqual(await fs.readFile(path.join(staged.directory,'photo.png')),payload);
   await discardStaging(staged.directory,directory);
 }));
 test('restore rejects traversal, damaged checksums, truncated gzip and unfinished backups before commit',()=>temporary(async directory=>{

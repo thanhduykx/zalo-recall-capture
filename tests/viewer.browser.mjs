@@ -38,6 +38,9 @@ const server = http.createServer(async (request,response) => {
   else if(url.pathname==='/api/update/apply'){updateStarted=true;payload={started:true};}
   else if (url.pathname === '/api/stats') payload = {messages:128,recalls:3,connection};
   else if (url.pathname === '/api/conversations') payload={items:[{conversationId:'group-4',convName:'Lớp SE · Dữ liệu thử',isGroup:true}]};
+  else if (url.pathname === '/api/events') payload = {total:1,items:[{act:'rename',conversationId:'group-4',convName:'Lớp SE · Dữ liệu thử',isGroup:true,actorName:'Admin '+attack,ts:timestamp}]};
+  else if (url.pathname === '/api/reactions') payload = {total:1,items:[{msgId:'11',convName:'Lớp SE · Dữ liệu thử',text:'Tin có phản ứng '+attack,reactions:[{icon:'/-heart',count:2,users:['Minh An']},{icon:':o',count:1,users:['Gia Linh']},{icon:':-((',count:1,users:['Bạn']}]}]};
+  else if (url.pathname === '/api/flows') payload = {total:1,diagnostics:{hookVersion:12,discoveredPath:'conversations.alls',wsCmds:[501,601,612]},flows:[{at:timestamp,stage:'ws_recv',cmd:612,cmdName:'CTRL_PUSH_REACT',size:128}]};
   else if (url.pathname === '/api/recalled') payload = {stats:{messages:128,recalls:3},recalls:events,seen:[...sharedSeen]};
   else if (url.pathname === '/api/search') {
     const query = url.searchParams.get('q') || '';
@@ -202,6 +205,32 @@ try {
   await page.locator('.view-options summary').click();
   pass('no horizontal overflow, including expanded filters, at 320, 375, 768 and 1440 pixels');
   await page.setViewportSize({width:1440,height:1000});
+  // Verify recallReason badge, real Zalo reaction emojis (:o -> 😮, :-(( -> 😢), editHistory toggle, and Activity modal (with XSS escaping & responsive widths)
+  events[0].recallReason = 'delete_everyone';
+  events[0].items[0].recallReason = 'delete_everyone';
+  events[0].items[0].reactions = [{icon:'/-heart',count:2,users:['Minh An']},{icon:':o',count:1,users:['Gia Linh']},{icon:':-((',count:1,users:['Bạn']}];
+  events[0].items[0].editHistory = [{at:timestamp-7200000,content:'Bản gốc trước khi sửa '+attack}];
+  await page.locator('#refresh').click();
+  await page.waitForSelector('.reaction-chip');
+  const firstCard = page.locator('[data-msg-id="11"]');
+  const firstCardText = await firstCard.innerText();
+  assert(firstCardText.includes('Admin xóa'), 'Recall reason badge should render');
+  assert(firstCardText.includes('❤️ 2') && firstCardText.includes('😮 1') && firstCardText.includes('😢 1'), 'Zalo rIcon codes must map to real emojis');
+  await firstCard.locator('.edit-history summary').click();
+  assert((await firstCard.locator('.edit-history').innerText()).includes('Bản gốc trước khi sửa'));
+  await page.locator('#open-activity').click();
+  await page.locator('#activity-dialog').waitFor({state:'visible'});
+  await page.waitForFunction(()=>document.querySelector('#activity-summary').textContent.includes('Hook v12'));
+  const actText = await page.locator('#activity-dialog').innerText();
+  assert(actText.includes('😮 1') && actText.includes('Đổi tên nhóm') && actText.includes('CTRL_PUSH_REACT'), 'Activity dialog must render reactions, group controls, and protocol flows');
+  assert.equal(await page.evaluate(()=>window.fixtureInjected),undefined,'XSS in reactions/editHistory/activity must remain escaped');
+  for(const width of [320,375,768,1440]) {
+    await page.setViewportSize({width,height:1000});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),`Activity dialog overflow at ${width}px`);
+  }
+  await page.locator('#activity-close').click();
+  await page.setViewportSize({width:1440,height:1000});
+  pass('recall reason badges, real Zalo reaction emojis, edit history and activity modal work safely across viewports');
   if(process.env.ZCAP_UI_SCREENSHOTS) await page.screenshot({path:path.join(process.env.ZCAP_UI_SCREENSHOTS,'zalo-recall-light-demo.png'),fullPage:true});
   await page.setViewportSize({width:375,height:900});
   if(process.env.ZCAP_UI_SCREENSHOTS) await page.screenshot({path:path.join(process.env.ZCAP_UI_SCREENSHOTS,'zalo-recall-mobile-demo.png'),fullPage:true});

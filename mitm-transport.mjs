@@ -21,10 +21,17 @@ export function validateMitmRecord(record) {
     (record.data.ts === null || (Number.isSafeInteger(record.data.ts) && record.data.ts >= 0 && record.data.ts <= 4102444800000)) &&
     typeof record.data.dName === 'string' && record.data.dName.length <= 512 &&
     ((typeof record.data.msgType === 'string' && record.data.msgType.length <= 128) || Number.isSafeInteger(record.data.msgType));
+  const validTs = value => value == null || (Number.isSafeInteger(value) && value >= 0 && value <= 4102444800000);
   if (record.kind === 'conversation') return typeof record.data.convName === 'string' && record.data.convName.length > 0 && record.data.convName.length <= 512 && (record.data.isGroup == null || typeof record.data.isGroup === 'boolean');
-  if (record.kind === 'reaction') return identifier(record.data.fromUid) && ((record.data.targetMsgId && identifier(record.data.targetMsgId)) || (record.data.targetCliMsgId && identifier(record.data.targetCliMsgId))) && typeof record.data.rIcon === 'string' && record.data.rIcon.length <= 64 && Number.isSafeInteger(record.data.rType);
-  if (record.kind === 'control') return typeof record.data.act === 'string' && record.data.act.length > 0 && record.data.act.length <= 64 && (record.data.convName == null || (typeof record.data.convName === 'string' && record.data.convName.length <= 512)) && (!record.data.actorUid || identifier(record.data.actorUid));
-  return record.data.type === 'MITM_RECALL' && Array.isArray(record.data.msgIds) && record.data.msgIds.length > 0 && record.data.msgIds.length <= 100 && record.data.msgIds.every(identifier) && (record.data.cliMsgIds == null || (Array.isArray(record.data.cliMsgIds) && record.data.cliMsgIds.length <= 100 && record.data.cliMsgIds.every(identifier))) && (record.data.recallReason == null || (typeof record.data.recallReason === 'string' && record.data.recallReason.length <= 32));
+  if (record.kind === 'reaction') {
+    const hasMsg = record.data.targetMsgId != null && record.data.targetMsgId !== '';
+    const hasCli = record.data.targetCliMsgId != null && record.data.targetCliMsgId !== '';
+    return identifier(record.data.fromUid) && (hasMsg || hasCli) && (!hasMsg || identifier(record.data.targetMsgId)) && (!hasCli || identifier(record.data.targetCliMsgId)) &&
+      (record.data.isGroup == null || typeof record.data.isGroup === 'boolean') && validTs(record.data.ts) &&
+      typeof record.data.rIcon === 'string' && record.data.rIcon.length <= 64 && Number.isSafeInteger(record.data.rType);
+  }
+  if (record.kind === 'control') return typeof record.data.act === 'string' && record.data.act.length > 0 && record.data.act.length <= 64 && (record.data.convName == null || (typeof record.data.convName === 'string' && record.data.convName.length <= 512)) && (!record.data.actorUid || identifier(record.data.actorUid)) && (record.data.isGroup == null || typeof record.data.isGroup === 'boolean') && validTs(record.data.ts);
+  return record.data.type === 'MITM_RECALL' && Array.isArray(record.data.msgIds) && record.data.msgIds.length > 0 && record.data.msgIds.length <= 100 && record.data.msgIds.every(identifier) && (record.data.cliMsgIds == null || (Array.isArray(record.data.cliMsgIds) && record.data.cliMsgIds.length <= 100 && record.data.cliMsgIds.every(identifier))) && (record.data.recallReason == null || (typeof record.data.recallReason === 'string' && record.data.recallReason.length <= 32)) && (record.data.fromUid == null || identifier(record.data.fromUid)) && (record.data.dName == null || (typeof record.data.dName === 'string' && record.data.dName.length <= 512)) && validTs(record.data.sentAt);
 }
 
 export class MitmTransport {
@@ -78,7 +85,7 @@ export class MitmTransport {
             // Only the normalized whitelist crosses into the archive, never raw envelopes.
             const fieldMap = {
               msg: ['msgId', 'cliMsgId', 'fromUid', 'toUid', 'conversationId', 'isGroup', 'convName', 'fileName', 'msgType', 'content', 'ts', 'dName', 'media'],
-              recall: ['type', 'msgIds', 'cliMsgIds', 'conversationId', 'recallReason'],
+              recall: ['type', 'msgIds', 'cliMsgIds', 'conversationId', 'recallReason', 'fromUid', 'dName', 'sentAt'],
               conversation: ['conversationId', 'convName', 'isGroup'],
               reaction: ['targetMsgId', 'targetCliMsgId', 'conversationId', 'isGroup', 'fromUid', 'rIcon', 'rType', 'ts'],
               control: ['act', 'conversationId', 'convName', 'actorUid', 'isGroup', 'ts'],

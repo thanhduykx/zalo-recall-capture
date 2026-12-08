@@ -52,7 +52,7 @@ dialog{color:var(--fg);background:var(--surface);border:1px solid var(--line);bo
     <div class="toolbar"><div class="search"><input type="search" id="query" aria-label="Tìm nội dung hoặc người gửi" placeholder="Tìm nội dung hoặc người gửi…" autocomplete="off"><button type="button" class="clear" id="clear" aria-label="Xóa từ khóa" hidden>×</button></div>
     <select id="recall-filter" class="select" aria-label="Lọc trạng thái thu hồi"><option value="all">Tất cả trạng thái</option><option value="recovered">Có bản gốc</option><option value="missing">Thiếu bản gốc</option><option value="preview">Chỉ có preview</option></select>
     <label class="unread-toggle" id="unread-label"><input type="checkbox" id="unread-only">Chưa đọc</label><button type="button" id="mark-all-read">✓ Đã đọc tất cả</button>
-    <select id="media-filter" class="select" aria-label="Lọc loại media" hidden><option value="">Tất cả media</option><option value="image">Ảnh</option><option value="video">Video</option><option value="file">Tệp khác</option></select></div>
+    <select id="media-filter" class="select" aria-label="Lọc loại media" hidden><option value="">Tất cả media</option><option value="image">Ảnh</option><option value="sticker">Sticker</option><option value="video">Video</option><option value="audio">Âm thanh</option><option value="file">Tệp khác</option></select></div>
     <details class="view-options"><summary>Lọc ngày giờ, hội thoại &amp; bố cục</summary><div class="filter-fields">
       <label>Từ ngày giờ (Việt Nam)<input class="select" id="date-from" type="datetime-local" step="1"></label>
       <label>Đến ngày giờ (Việt Nam)<input class="select" id="date-to" type="datetime-local" step="1"></label>
@@ -77,7 +77,7 @@ dialog{color:var(--fg);background:var(--surface);border:1px solid var(--line);bo
 <dialog id="update-dialog" aria-labelledby="update-title"><h2 id="update-title">Cập nhật Zalo Recall</h2><p id="update-message" role="status">Đang kiểm tra bản mới…</p><p class="update-note">Dữ liệu tin nhắn được giữ lại. Nếu có bản mới, app tự tải, cài và mở lại kết nối Zalo.</p><div class="update-actions"><button type="button" id="close-update">Đóng</button></div></dialog>
 <dialog id="image-dialog" aria-label="Xem ảnh"><div class="dialog-tools"><button type="button" id="image-prev" aria-label="Ảnh trước">← Trước</button><span id="image-position" role="status"></span><button type="button" id="image-next" aria-label="Ảnh tiếp theo">Tiếp →</button><button type="button" id="image-zoom">Phóng to</button><button type="button" id="image-close">Đóng</button></div><div id="image-stage"><img id="image-preview" alt="Ảnh đang xem"></div><p id="image-error" role="alert" hidden>Không tải được ảnh. Link gốc có thể đã hết hạn.</p></dialog>
 <dialog id="storage-dialog" aria-labelledby="storage-title"><div class="dialog-tools"><h2 id="storage-title">Dung lượng &amp; sao lưu</h2><button type="button" id="storage-close">Đóng</button></div><div id="storage-summary" class="storage-summary"></div><p id="storage-message" role="status"></p><label>Giới hạn cache ảnh tạo lại (MiB)<input class="select" id="cache-limit" type="number" min="16" max="16384" step="1" value="512"></label><div class="storage-actions"><button type="button" id="save-cache-limit">Lưu giới hạn</button><button type="button" id="clean-cache">Dọn theo giới hạn</button><button type="button" id="clear-cache">Xóa cache ảnh tạo lại</button></div><p>Chỉ dọn ảnh xem trước do công cụ tạo. Tin nhắn, file đã lưu và cache gốc của Zalo được giữ lại.</p><div class="storage-actions"><a href="/api/backup" download id="backup-download">Tải bản sao lưu</a><a href="/api/export?tab=recall&amp;format=csv" download id="export-recall-csv">Xuất thu hồi (CSV)</a><a href="/api/export?tab=recall&amp;format=json" download id="export-recall-json">Xuất thu hồi (JSON)</a><a href="/api/export?tab=archive&amp;format=csv" download id="export-archive-csv">Xuất kho tin (CSV)</a><button type="button" id="restore-select">Khôi phục từ bản sao lưu</button><input type="file" id="restore-file" accept=".gz,.zcap.gz" hidden></div><p>Bản sao lưu chứa tin nhắn và file đính kèm đã lưu, không chứa khóa hay cấu hình kết nối. Khôi phục nhập bổ sung và giữ bản gốc đang có. Giới hạn giải nén: 2 GiB.</p><div id="restore-confirm" hidden><p id="restore-name"></p><button type="button" class="primary" id="restore-apply">Nhập bản sao lưu đã chọn</button></div></dialog>
-<dialog id="activity-dialog" aria-labelledby="activity-title"><div class="dialog-tools"><h2 id="activity-title">Hoạt động &amp; Giao thức Zalo</h2><button type="button" id="activity-refresh">Làm mới</button><button type="button" id="activity-close">Đóng</button></div><p id="activity-summary" class="update-note">Đang tải…</p><div class="activity-section"><h3>Sự kiện nhóm &amp; điều khiển (WS 601/603)</h3><div id="activity-events" class="activity-list"></div></div><div class="activity-section"><h3>Luồng giao thức gần đây (WS / HTTP / Redux)</h3><div id="activity-flows" class="activity-list"></div></div></dialog>
+<dialog id="activity-dialog" aria-labelledby="activity-title"><div class="dialog-tools"><h2 id="activity-title">Hoạt động &amp; Giao thức Zalo</h2><button type="button" id="activity-refresh">Làm mới</button><button type="button" id="activity-close">Đóng</button></div><p id="activity-summary" class="update-note">Đang tải…</p><div class="activity-section"><h3>Phản ứng gần đây (WS 610/611/612)</h3><div id="activity-reactions" class="activity-list"></div></div><div class="activity-section"><h3>Sự kiện nhóm &amp; điều khiển (WS 601/603)</h3><div id="activity-events" class="activity-list"></div></div><div class="activity-section"><h3>Luồng giao thức gần đây (WS / HTTP / Redux)</h3><div id="activity-flows" class="activity-list"></div></div></dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <script>
 'use strict';
@@ -145,7 +145,7 @@ function cardTime(item,event) {
   }
   return 'Ghi nhận thu hồi '+formatDate(event.at);
 }
-const REACTION_EMOJI = {'/-heart':'❤️','/-strong':'👍',':>':'😂','o:-)':'😮',':((':'😢',':-h':'😡','/-ok':'👌','/-rose':'🌹','/-thanks':'🙏','/-li':'👍'};
+const REACTION_EMOJI = {'/-heart':'❤️','/-strong':'👍',':>':'😂',':o':'😮','o:-)':'😮',':-((':'😢',':((':'😢',':-h':'😡','/-break':'💔','/-weak':'👎','/-shit':'💩','/-ok':'👌','/-rose':'🌹','/-thanks':'🙏','/-li':'👍',':-*':'😘',':b':'😎',':d':'😄',':p':'😛',":')":'🥹',';xx':'😵',':3':'😗'};
 function renderReactions(item) {
   if (!Array.isArray(item.reactions) || !item.reactions.length) return '';
   return '<div class="reaction-row">' + item.reactions.map(r => {
@@ -184,7 +184,7 @@ function downloadStatus(item){
 }
 function displayText(item) {
   const text = typeof item.text === 'string' ? item.text : '';
-  if (!['sticker','image','video'].includes(item.mediaKind)) return text;
+  if (!['sticker','image','video','audio','file'].includes(item.mediaKind)) return text;
   try {const metadata = JSON.parse(text); if(metadata && typeof metadata === 'object') return ['text','caption','title'].map(key => metadata[key]).find(value => typeof value === 'string' && value.trim()) || '';} catch {}
   return text;
 }
@@ -389,14 +389,18 @@ $('storage-dialog').addEventListener('cancel',event=>{if($('restore-apply').disa
 async function loadActivity() {
   $('activity-summary').textContent = 'Đang tải sự kiện và luồng giao thức…';
   try {
-    const [evData, flData] = await Promise.all([
+    const [evData, flData, rxData] = await Promise.all([
       readJson('/api/events?limit=50', AbortSignal.timeout(8000)).catch(() => ({total:0,items:[]})),
       readJson('/api/flows?limit=50', AbortSignal.timeout(8000)).catch(() => ({total:0,flows:[],diagnostics:null})),
+      readJson('/api/reactions?limit=30', AbortSignal.timeout(8000)).catch(() => ({total:0,items:[]})),
     ]);
     const diag = flData.diagnostics;
     const cmds = diag?.wsCmds?.length ? ' · WS cmds: ' + diag.wsCmds.join(', ') : '';
     const hookVer = diag?.hookVersion ? 'Hook v' + diag.hookVersion + ' (' + (diag.discoveredPath || 'auto') + ')' : 'Chế độ socket';
-    $('activity-summary').textContent = hookVer + ' · Sự kiện nhóm: ' + number(evData.total) + ' · Luồng: ' + number(flData.total) + cmds;
+    $('activity-summary').textContent = hookVer + ' · Phản ứng: ' + number(rxData.total) + ' · Sự kiện nhóm: ' + number(evData.total) + ' · Luồng: ' + number(flData.total) + cmds;
+    $('activity-reactions').innerHTML = rxData.items.length
+      ? rxData.items.slice(0, 20).map(r => '<div class="activity-item"><strong>' + escapeHtml(r.convName || ('Tin #' + r.msgId)) + '</strong>' + (r.text ? '<div class="activity-meta">' + escapeHtml(r.text) + '</div>' : '') + renderReactions(r) + '</div>').join('')
+      : '<p class="update-note">Chưa có phản ứng nào được ghi nhận.</p>';
     const actLabels = {join:'Tham gia nhóm',leave:'Rời nhóm',kick:'Mời ra khỏi nhóm',update:'Cập nhật nhóm',rename:'Đổi tên nhóm',pin:'Ghim tin nhắn',unpin:'Bỏ ghim'};
     $('activity-events').innerHTML = evData.items.length
       ? evData.items.map(e => '<div class="activity-item"><strong>'+escapeHtml(actLabels[e.act] || e.act)+'</strong> · '+escapeHtml(conversationLabel(e))+'<div class="activity-meta">'+escapeHtml(e.actorName ? 'Bởi: '+e.actorName+' · ' : '')+escapeHtml(formatDate(e.ts || e.at))+'</div></div>').join('')

@@ -72,7 +72,11 @@ class ZaloObserver:
                 elif encoding not in ("", "identity"):
                     raw = b""
                 if raw:
-                    await self.export(project_messages(json.loads(raw)))
+                    stripped = raw.lstrip(b"\xef\xbb\xbf \t\r\n")
+                    if "json" not in content_type and not stripped.startswith((b"{", b"[")):
+                        self.status()
+                        return
+                    await self.export(project_messages(json.loads(stripped)))
             except Exception:
                 self.counts["decodeErrors"] += 1
         self.status()
