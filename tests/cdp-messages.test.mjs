@@ -38,3 +38,23 @@ test('socket observer handles cmd=4 keepalive, pageMsgs, delete_everyone, vanish
   assert(projected.some(r=>r.kind==='conversation'&&r.data.conversationId==='99'&&r.data.convName==='Project Alpha'));
   assert(projected.some(r=>r.kind==='control'&&r.data.act==='rename'&&r.data.conversationId==='99'));
 });
+test('projectSocketMessages extracts ID-only sticker URL, params.hd, quote original, and rich webcontent card',()=>{
+  const records=projectSocketMessages({data:{msgs:[
+    {msgId:'901',uidFrom:'12',idTo:'0',msgType:'chat.sticker',content:{id:21456,catId:10302,type:7}},
+    {msgId:'902',uidFrom:'12',idTo:'0',msgType:'chat.photo',content:{title:'',href:'https://photo.zdn.vn/thumb.jpg',params:JSON.stringify({hd:'https://photo.zdn.vn/hd.jpg'})}},
+    {msgId:'903',uidFrom:'0',idTo:'12',msgType:'webchat',content:'Reply',quote:{globalMsgId:'850',cliMsgId:'8500',ownerId:'12',fromD:'Alice',msg:'Pre-startup original',ts:1796743105534,cliMsgType:1}},
+    {msgId:'904',uidFrom:'0',idTo:'12',msgType:'chat.webcontent',content:{title:'',action:'zinstant.bankcard',params:JSON.stringify({title:'ACB'})}},
+  ]}});
+  const st=records.find(r=>r.data.msgId==='901').data;
+  assert.equal(st.media.stickerUrl,'https://zalo-api.zadn.vn/api/emoticon/sticker/webpc?eid=21456&size=130');
+  const ph=records.find(r=>r.data.msgId==='902').data;
+  assert.equal(ph.media.hdUrl,'https://photo.zdn.vn/hd.jpg');
+  const q=records.find(r=>r.data.msgId==='850').data;
+  assert.equal(q.fromQuote,true);
+  assert.equal(q.content,'Pre-startup original');
+  const rep=records.find(r=>r.data.msgId==='903').data;
+  assert.equal(rep.quote.msgId,'850');
+  assert.equal(rep.quote.text,'Pre-startup original');
+  const wc=records.find(r=>r.data.msgId==='904').data;
+  assert(wc.content.text.includes('[Thẻ ngân hàng]'));
+});

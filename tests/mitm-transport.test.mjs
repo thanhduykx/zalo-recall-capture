@@ -12,7 +12,10 @@ test('MITM ingestion accepts bounded message and recall records only', () => {
   assert(!validateMitmRecord({ ...message, at: -1 }));
   assert(!validateMitmRecord({ ...message, kind: 'handshake-key' }));
   assert(validateMitmRecord({ kind: 'recall', at: message.at, data: { type: 'MITM_RECALL', msgIds: ['9007199254740995'], conversationId: '12', recallReason: 'delete_everyone', fromUid: '12', dName: 'Alice', sentAt: message.at } }));
-  assert(validateMitmRecord({ kind: 'msg', at: message.at, data: { ...message.data, isGroup: true, convName: 'Team', fileName: 'a.pdf', cliMsgId: '12345' } }));
+  assert(validateMitmRecord({ kind: 'msg', at: message.at, data: { ...message.data, isGroup: true, convName: 'Team', fileName: 'a.pdf', cliMsgId: '12345', fromQuote: true, quote: { msgId: '850', cliMsgId: '8500', fromUid: '12', dName: 'Alice', text: 'Quoted text', ts: message.at } } }));
+  assert(!validateMitmRecord({ kind: 'msg', at: message.at, data: { ...message.data, fromQuote: 'yes' } }));
+  assert(!validateMitmRecord({ kind: 'msg', at: message.at, data: { ...message.data, quote: { msgId: 'bad-id', text: 'x' } } }));
+  assert(!validateMitmRecord({ kind: 'msg', at: message.at, data: { ...message.data, quote: { text: 'missing id' } } }));
   assert(validateMitmRecord({ kind: 'conversation', at: message.at, data: { conversationId: '99', convName: 'Team Dev', isGroup: true } }));
   assert(validateMitmRecord({ kind: 'reaction', at: message.at, data: { conversationId: '99', fromUid: '12', targetMsgId: '400', targetCliMsgId: '4000', rIcon: '/-heart', rType: 5, isGroup: true, ts: message.at } }));
   assert(validateMitmRecord({ kind: 'control', at: message.at, data: { conversationId: '99', act: 'join', convName: 'Team Dev', actorUid: '12', isGroup: true, ts: message.at } }));

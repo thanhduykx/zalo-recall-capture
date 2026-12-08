@@ -7,6 +7,9 @@ export function mediaCandidates(record, {includePreviews = true} = {}) {
     const value = source?.[field];
     if (typeof value === 'string' && /^https?:\/\//i.test(value) && !candidates.includes(value)) candidates.push(value);
   }
+  if (!candidates.length && content.id != null && /^\d{1,128}$/.test(String(content.id)) && content.catId != null) {
+    candidates.push(`https://zalo-api.zadn.vn/api/emoticon/sticker/webpc?eid=${String(content.id)}&size=130`);
+  }
   return candidates;
 }
 export function mediaKind(record) {

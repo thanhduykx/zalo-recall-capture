@@ -10,18 +10,27 @@ export const ZALO_HOST_PATTERN = '(^|\\.)(zalo\\.me|zaloapp\\.com|zadn\\.vn|zdn\
 export function validateMitmRecord(record) {
   if (!record || !['msg', 'recall', 'conversation', 'reaction', 'control'].includes(record.kind) || !record.data || typeof record.data !== 'object') return false;
   const identifier = value => typeof value === 'string' && /^\d{1,128}$/.test(value);
+  const validTs = value => value == null || (Number.isSafeInteger(value) && value >= 0 && value <= 4102444800000);
+  const validQuote = q => q == null || (typeof q === 'object' && !Array.isArray(q) &&
+    (q.msgId != null || q.cliMsgId != null) &&
+    (q.msgId == null || identifier(q.msgId)) && (q.cliMsgId == null || identifier(q.cliMsgId)) &&
+    (q.fromUid == null || identifier(q.fromUid)) &&
+    (q.dName == null || (typeof q.dName === 'string' && q.dName.length <= 512)) &&
+    (q.text == null || (typeof q.text === 'string' && q.text.length <= 2000)) &&
+    validTs(q.ts));
   if (record.data.media != null && (typeof record.data.media !== 'object' || Array.isArray(record.data.media) || Object.entries(record.data.media).some(([key,value]) => !['oriUrl','hdUrl','normalUrl','url','stickerUrl','thumbUrl','thumb','href','fileUrl','downloadUrl'].includes(key) || typeof value !== 'string' || value.length > 8192 || !value.startsWith('https://')))) return false;
   if (!Number.isSafeInteger(record.at) || record.at < 0 || record.at > 4102444800000 || !identifier(record.data.conversationId)) return false;
   if (record.kind === 'msg') return identifier(record.data.msgId) && identifier(record.data.fromUid) && identifier(record.data.toUid) &&
     (record.data.cliMsgId == null || identifier(record.data.cliMsgId)) &&
     (record.data.isGroup == null || typeof record.data.isGroup === 'boolean') &&
+    (record.data.fromQuote == null || typeof record.data.fromQuote === 'boolean') &&
+    validQuote(record.data.quote) &&
     (record.data.convName == null || (typeof record.data.convName === 'string' && record.data.convName.length <= 512)) &&
     (record.data.fileName == null || (typeof record.data.fileName === 'string' && record.data.fileName.length <= 512)) &&
     typeof record.data.content === 'string' && record.data.content.length <= 8000 &&
     (record.data.ts === null || (Number.isSafeInteger(record.data.ts) && record.data.ts >= 0 && record.data.ts <= 4102444800000)) &&
     typeof record.data.dName === 'string' && record.data.dName.length <= 512 &&
     ((typeof record.data.msgType === 'string' && record.data.msgType.length <= 128) || Number.isSafeInteger(record.data.msgType));
-  const validTs = value => value == null || (Number.isSafeInteger(value) && value >= 0 && value <= 4102444800000);
   if (record.kind === 'conversation') return typeof record.data.convName === 'string' && record.data.convName.length > 0 && record.data.convName.length <= 512 && (record.data.isGroup == null || typeof record.data.isGroup === 'boolean');
   if (record.kind === 'reaction') {
     const hasMsg = record.data.targetMsgId != null && record.data.targetMsgId !== '';
@@ -84,7 +93,7 @@ export class MitmTransport {
           } else if (validateMitmRecord(record)) {
             // Only the normalized whitelist crosses into the archive, never raw envelopes.
             const fieldMap = {
-              msg: ['msgId', 'cliMsgId', 'fromUid', 'toUid', 'conversationId', 'isGroup', 'convName', 'fileName', 'msgType', 'content', 'ts', 'dName', 'media'],
+              msg: ['msgId', 'cliMsgId', 'fromUid', 'toUid', 'conversationId', 'isGroup', 'convName', 'fileName', 'msgType', 'content', 'ts', 'dName', 'media', 'quote', 'fromQuote'],
               recall: ['type', 'msgIds', 'cliMsgIds', 'conversationId', 'recallReason', 'fromUid', 'dName', 'sentAt'],
               conversation: ['conversationId', 'convName', 'isGroup'],
               reaction: ['targetMsgId', 'targetCliMsgId', 'conversationId', 'isGroup', 'fromUid', 'rIcon', 'rType', 'ts'],

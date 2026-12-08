@@ -21,6 +21,35 @@ function recallReasonOf(message,contentObj){
   if(contentObj&&'deleteMsg'in contentObj)return 'undo';
   return null;
 }
+function extractQuote(message,conversation,group,at){
+  const q=message?.quote;if(!q||typeof q!=='object')return {summary:null,harvested:null};
+  const qMsgId=id(q.globalMsgId||q.msgId),qCliId=id(q.cliMsgId);
+  if(!qMsgId&&!qCliId)return {summary:null,harvested:null};
+  const qFrom=id(q.ownerId||q.uidFrom)||'0';
+  const qDname=typeof (q.fromD||q.dName)==='string'?String(q.fromD||q.dName).trim().slice(0,256):'';
+  const qTs=timestampMs(q.ts);
+  let qText=String(q.msg||q.text||q.content||'').trim().slice(0,4000);
+  const qMedia={};
+  let att=q.attach;if(typeof att==='string'&&att.trim().startsWith('{')){try{att=json(att);}catch{att=null;}}
+  if(att&&typeof att==='object'){
+    for(const key of ['oriUrl','hdUrl','normalUrl','url','stickerUrl','thumbUrl','thumb','href','fileUrl','downloadUrl'])if(typeof att[key]==='string'&&att[key].length<=8192&&att[key].startsWith('https://'))qMedia[key]=att[key];
+    if(!qText)qText=String(att.title||att.description||'').trim().slice(0,4000);
+  }
+  const summary={};
+  if(qMsgId)summary.msgId=qMsgId;
+  if(qCliId)summary.cliMsgId=qCliId;
+  if(qFrom)summary.fromUid=qFrom;
+  if(qDname)summary.dName=qDname;
+  if(qText)summary.text=qText.slice(0,1000);
+  if(qTs!=null)summary.ts=qTs;
+  let harvested=null;
+  if(qMsgId&&(qText||Object.keys(qMedia).length)){
+    const qType=(typeof q.cliMsgType==='string'||Number.isSafeInteger(q.cliMsgType))?q.cliMsgType:'webchat';
+    const qTo=group||qFrom==='0'?conversation:'0';
+    harvested={kind:'msg',at,data:{msgId:qMsgId,cliMsgId:qCliId||undefined,fromUid:qFrom,toUid:qTo,conversationId:conversation,isGroup:group,msgType:qType,content:qText,media:Object.keys(qMedia).length?qMedia:undefined,ts:qTs,dName:qDname,fromQuote:true}};
+  }
+  return {summary:Object.keys(summary).length?summary:null,harvested};
+}
 export function projectSocketMessages(payload,at=Date.now()) {
   const data=payload?.data||payload,records=[];
   for(const [field,group]of [['msgs',false],['groupMsgs',true],['pageMsgs',false]]) {
@@ -49,10 +78,20 @@ export function projectSocketMessages(payload,at=Date.now()) {
         normalized={};
         for(const key of ['text','title','caption','description','fileName','id','catId','type'])if(['string','number'].includes(typeof content[key]))normalized[key]=typeof content[key]==='string'?content[key].slice(0,4000):content[key];
         let params={}; try {params=typeof content.params==='string'?JSON.parse(content.params):content.params || {};}catch{}
-        for(const source of [content,params,content.normal]) for(const key of ['oriUrl','hdUrl','normalUrl','url','stickerUrl','thumbUrl','thumb','href','fileUrl','downloadUrl'])if(typeof source?.[key]==='string'&&source[key].length<=8192&&source[key].startsWith('https://')&&!media[key])media[key]=source[key];
+        for(const source of [content,params,content.normal]) for(const key of ['oriUrl','hdUrl','hd','normalUrl','url','stickerUrl','thumbUrl','thumb','href','fileUrl','downloadUrl']){const outKey=key==='hd'?'hdUrl':key;if(typeof source?.[key]==='string'&&source[key].length<=8192&&source[key].startsWith('https://')&&!media[outKey])media[outKey]=source[key];}
+        if(normalized.id!=null&&/^\d{1,128}$/.test(String(normalized.id))&&normalized.catId!=null&&!media.stickerUrl){media.stickerUrl=`https://zalo-api.zadn.vn/api/emoticon/sticker/webpc?eid=${String(normalized.id)}&size=130`;}
+        const hasText=['text','title','caption','description'].some(k=>typeof normalized[k]==='string'&&normalized[k].trim());
+        if(!hasText&&!Object.keys(media).length){
+          const actionName=String(content.action||'').trim();
+          const pTitle=params&&typeof params==='object'?String(params.title||params.desc||params.description||'').trim():'';
+          if(actionName==='zinstant.bankcard')normalized.text='[Thẻ ngân hàng]'+(pTitle?' '+pTitle.slice(0,200):'');
+          else if(type==='chat.webcontent'||actionName.startsWith('zinstant.'))normalized.text=pTitle?pTitle.slice(0,4000):(actionName?`[Thẻ tương tác: ${actionName.slice(0,64)}]`:'[Nội dung thẻ]');
+        }
       }
       if(normalized==null)continue;
-      records.push({kind:'msg',at,data:{msgId:messageId,cliMsgId:cliMsgId||undefined,fromUid:sender,toUid:recipient||'0',conversationId:conversation,isGroup:group,convName:typeof message.groupName==='string'?message.groupName.slice(0,256):undefined,msgType:type,content:normalized,media:Object.keys(media).length?media:undefined,ts:timestampMs(message.ts),dName:typeof message.dName==='string'?message.dName.slice(0,256):''}});
+      const {summary:quoteSummary,harvested:quoteMsg}=extractQuote(message,conversation,group,at);
+      if(quoteMsg)records.push(quoteMsg);
+      records.push({kind:'msg',at,data:{msgId:messageId,cliMsgId:cliMsgId||undefined,fromUid:sender,toUid:recipient||'0',conversationId:conversation,isGroup:group,convName:typeof message.groupName==='string'?message.groupName.slice(0,256):undefined,msgType:type,content:normalized,media:Object.keys(media).length?media:undefined,quote:quoteSummary||undefined,ts:timestampMs(message.ts),dName:typeof message.dName==='string'?message.dName.slice(0,256):''}});
     }
   }
   for(const [rkey,group] of [['reacts',false],['reactGroups',true]]){

@@ -68,6 +68,17 @@ test('real archive API retains recalled files after reload and filters group med
       assert.equal(await (await fetch(origin+'/media/93.aac')).text(),'ADTS-fixture-voice');
       const media=await (await fetch(origin+`/api/media-cache?conversation=4&from=${ts}&to=${ts}&kind=file`)).json();
       assert.equal(media.total,1);assert.equal(media.items[0].url,'media/91.pdf');assert.equal(media.items[0].convName,'Nhóm lớp');
+      // Verify quote context appears in recalledView() and searchArchive()
+      if(cycle===0){
+        await fs.appendFile(path.join(directory,'data','messages.jsonl'),'\n'+JSON.stringify({msgId:'94',fromUid:'1',conversationId:'6',content:'Reply with quote',ts:ts+2500,quote:{msgId:'91',dName:'Bạn',text:'Tài liệu.pdf'}}));
+        await fs.appendFile(path.join(directory,'data','recalls.jsonl'),JSON.stringify({at:ts+2600,type:'WIRE_RECALL',recallReason:'undo',conversationId:'6',msgIds:['94'],originals:[{msgId:'94',missing:true}]})+'\n');
+      }else{
+        const qSearch=await (await fetch(origin+'/api/search?q=Reply&conversation=6')).json();
+        assert.equal(qSearch.results[0].quote.text,'Tài liệu.pdf');
+        const qRec=await (await fetch(origin+'/api/recalled?conversation=6')).json();
+        const r94=qRec.recalls.flatMap(e=>e.items).find(i=>i.msgId==='94');
+        assert.equal(r94.quote.text,'Tài liệu.pdf');
+      }
       const exited=once(child,'exit');child.kill();await exited;child=null;
     }
   } finally {

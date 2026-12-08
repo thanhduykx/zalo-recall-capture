@@ -26,4 +26,6 @@ test('numeric Zalo msgTypes map to audio, sticker, image, video, link and audio 
   assert.equal(mediaView({msgType:1805,content:{href:'https://example.org'}}).mediaKind,'link');
   assert.equal(storedMediaExtension('https://voice.zdn.vn/noext','audio/aac'),'.aac');
   assert.equal(storedMediaExtension('https://voice.zdn.vn/noext','audio/amr'),'.amr');
+  const idOnlySticker={msgType:'chat.sticker',content:{id:21456,catId:10302}};
+  assert.deepEqual(mediaCandidates(idOnlySticker),['https://zalo-api.zadn.vn/api/emoticon/sticker/webpc?eid=21456&size=130']);
 });
