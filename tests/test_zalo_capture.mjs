@@ -549,3 +549,94 @@ test("hook v12 detects MSG_DEL_EVERYONE (-27), MSG_VANISH (-28), E2EE undo (3007
   assert.equal(parsed.cmd, 612);
   assert.equal(parsed.cmdName, "CTRL_PUSH_REACT");
 });
+
+test("overlay ignores host DOM fiber id (mtc-*/bb_msg_id_*), resolves via parent message or cliMsgId DOM fallback, and matches Vietnamese recall variants", () => {
+  const spanA = {
+    tagName: "SPAN",
+    className: "undo-message",
+    textContent: "Bạn đã thu hồi một tin nhắn",
+    children: [],
+    parentElement: null,
+    _attrs: { id: "mtc-123" },
+    classList: { contains: (c) => c === "undo-message" },
+    getAttribute(k) { return this._attrs[k] ?? null; },
+    setAttribute(k, v) { this._attrs[k] = String(v); },
+    __reactFiber$test: {
+      memoizedProps: { id: "mtc-123", className: "undo-message" },
+      return: {
+        memoizedProps: { id: "bb_msg_id_1796740115476" },
+        return: {
+          memoizedProps: { data: { msgId: "8576484227758", cliMsgId: "1796740115476", msgType: 20 } },
+          return: null,
+        },
+      },
+    },
+  };
+  const hostA = {
+    tagName: "DIV",
+    className: "card",
+    children: [spanA],
+    parentElement: null,
+    _attrs: { id: "bb_msg_id_1796740115476" },
+    classList: { contains: () => false },
+    getAttribute(k) { return this._attrs[k] ?? null; },
+    setAttribute(k, v) { this._attrs[k] = String(v); },
+    appendChild(ch) { ch.parentElement = this; this.children.push(ch); return ch; },
+    querySelectorAll(sel) { return sel === ".zcap-restored" ? this.children.filter((c) => c.className.includes("zcap-restored")) : []; },
+  };
+  spanA.parentElement = hostA;
+
+  const spanB = {
+    tagName: "SPAN",
+    className: "undo-text",
+    textContent: "Tin nhắn này đã được thu hồi",
+    children: [],
+    parentElement: null,
+    _attrs: { id: "mtc-999" },
+    classList: { contains: () => false },
+    getAttribute(k) { return this._attrs[k] ?? null; },
+    setAttribute(k, v) { this._attrs[k] = String(v); },
+    __reactFiber$test: { memoizedProps: { id: "mtc-999" }, return: null },
+  };
+  const hostB = {
+    tagName: "DIV",
+    className: "card",
+    children: [spanB],
+    parentElement: null,
+    _attrs: { id: "bb_msg_id_1796740145653" },
+    classList: { contains: () => false },
+    getAttribute(k) { return this._attrs[k] ?? null; },
+    setAttribute(k, v) { this._attrs[k] = String(v); },
+    appendChild(ch) { ch.parentElement = this; this.children.push(ch); return ch; },
+    querySelectorAll(sel) { return sel === ".zcap-restored" ? this.children.filter((c) => c.className.includes("zcap-restored")) : []; },
+  };
+  spanB.parentElement = hostB;
+
+  const h = createHarness(
+    {
+      conversations: {
+        alls: {
+          c1: {
+            messages: [
+              { msgId: "8576484227758", cliMsgId: "1796740115476", msgType: 1, fromUid: "u1", serverTime: 100, message: "Tin gốc qua fiber" },
+              { msgId: "8576486064348", cliMsgId: "1796740145653", msgType: 1, fromUid: "u2", serverTime: 101, message: "Tin gốc qua cliMsgId DOM" },
+            ],
+          },
+        },
+      },
+    },
+    [hostA, hostB]
+  );
+
+  assert.deepEqual([...h.sandbox.__zcapDebug.msgIdsOfNode(spanA)], ["8576484227758", "1796740115476"]);
+  assert.deepEqual([...h.sandbox.__zcapDebug.msgIdsOfNode(spanB)], ["1796740145653"]);
+  h.enhance();
+
+  const overlayA = hostA.children.find((c) => c.className.includes("zcap-restored"));
+  assert.ok(overlayA);
+  assert.equal(overlayA.children[0].textContent, "🔓 Tin gốc qua fiber");
+
+  const overlayB = hostB.children.find((c) => c.className.includes("zcap-restored"));
+  assert.ok(overlayB);
+  assert.equal(overlayB.children[0].textContent, "🔓 Tin gốc qua cliMsgId DOM");
+});

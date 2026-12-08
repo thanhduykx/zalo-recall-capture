@@ -57,7 +57,7 @@
 
   // ---- version-agnostic field extractors ------------------------------------
   const PLACEHOLDER =
-    /^\s*[\[(]?(?:(?:tin nhắn (?:đã (?:được |bị )?)?|đã (?:được |bị )?)?(?:thu h[ồo]i|x[oó]a(?:\s+bởi\s+[^.!]+)?|tự\s+x[oó]a)|(?:this |the )?message (?:was |has been )?(?:recalled|unsent|deleted(?:\s+by\s+[^.!]+)?)|you unsent a message|unsent a message)[\])\s.!]*$/i;
+    /^\s*[\[(]?(?:(?:(?:bạn |ai đó )?(?:vừa |đã )?(?:thu h[ồo]i|x[oó]a(?:\s+bởi\s+[^.!]+)?)\s+(?:một\s+)?tin nhắn)|(?:tin nhắn(?:\s+này)?\s+(?:đã (?:được |bị )?)?|đã (?:được |bị )?)?(?:thu h[ồo]i|x[oó]a(?:\s+bởi\s+[^.!]+)?|tự\s+x[oó]a)|(?:this |the )?message (?:was |has been )?(?:recalled|unsent|deleted(?:\s+by\s+[^.!]+)?)|you unsent a message|unsent a message)[\])\s.!]*$/i;
 
   function idOf(m) {
     if (!m || typeof m !== "object") return null;
@@ -528,14 +528,22 @@
     const text = typeof c === "string" ? c : c.title || c.text || c.caption || "";
     const media = mediaUrls(m);
     const previous = originals.get(id);
-    originals.set(id, {
+    const entry = {
       content: text || (previous && previous.content) || "",
       hasMedia: !!media || !!(previous && previous.hasMedia),
       mediaKind: mediaKindOfMsg(mt, c),
       dName: displayNameOf(m),
       msgType: mt,
       fromUid: fromUidOf(m),
-    });
+    };
+    originals.set(id, entry);
+    if (m.cliMsgId != null && String(m.cliMsgId) !== "" && String(m.cliMsgId) !== id) {
+      const cliKey = String(m.cliMsgId);
+      const prevCli = originals.get(cliKey);
+      if (!prevCli || (!prevCli.content && !prevCli.hasMedia) || (!prevCli.mediaUrl && entry.content)) {
+        originals.set(cliKey, entry);
+      }
+    }
   }
 
   window.__zcapSeed = function (obj) {
@@ -724,27 +732,82 @@
   }
 
   // ---- CSS-agnostic in-Zalo overlay + inline media -------------------------
-  function msgIdOfNode(el) {
+  function isMessagePropObject(o) {
+    return !!(
+      o &&
+      typeof o === "object" &&
+      !Array.isArray(o) &&
+      (msgTypeOf(o) !== undefined || contentOf(o) !== undefined || fromUidOf(o) !== undefined || tsOf(o) !== undefined)
+    );
+  }
+
+  function idsFromMessageObj(o) {
+    if (!o || typeof o !== "object") return [];
+    const out = [];
+    for (const k of ["msgId", "globalMsgId", "cliMsgId", "messageId"]) {
+      if (o[k] != null && o[k] !== "") {
+        const s = String(o[k]);
+        if (!out.includes(s)) out.push(s);
+      }
+    }
+    if (isMessagePropObject(o) && o.id != null && o.id !== "") {
+      const s = String(o.id);
+      if (!out.includes(s)) out.push(s);
+    }
+    return out;
+  }
+
+  function msgIdsOfNode(el) {
+    const out = [];
+    const add = (val) => {
+      if (val != null && val !== "") {
+        const s = String(val);
+        if (!out.includes(s)) out.push(s);
+      }
+    };
     const fk = fiberKey(el);
     let f = fk ? el[fk] : null;
     let d = 0;
     while (f && d < 45) {
       const ps = f.memoizedProps;
       if (ps && typeof ps === "object") {
-        if (ps.data && idOf(ps.data)) return idOf(ps.data);
-        if (ps.message && idOf(ps.message)) return idOf(ps.message);
-        if (idOf(ps)) return idOf(ps);
-        for (const k in ps) {
-          const v = ps[k];
-          if (v && typeof v === "object" && idOf(v) && (msgTypeOf(v) !== undefined || contentOf(v) !== undefined)) {
-            return idOf(v);
+        for (const key of ["data", "message", "msg"]) {
+          if (ps[key] && typeof ps[key] === "object") {
+            idsFromMessageObj(ps[key]).forEach(add);
           }
         }
+        // Check explicit message-ID props on the fiber itself; never bare ps.id
+        // because DOM fibers expose element HTML id attributes (e.g. "mtc-...").
+        for (const k of ["msgId", "globalMsgId", "cliMsgId", "messageId"]) {
+          if (ps[k] != null && ps[k] !== "") add(ps[k]);
+        }
+        if (!out.length) {
+          for (const k in ps) {
+            const v = ps[k];
+            if (isMessagePropObject(v)) {
+              idsFromMessageObj(v).forEach(add);
+            }
+          }
+        }
+        if (out.length) return out;
       }
       f = f.return;
       d++;
     }
-    return null;
+    // DOM ID fallback only if the 45-level React fiber walk found no message IDs.
+    let cur = el;
+    for (let depth = 0; cur && depth < 10; depth++) {
+      const domId = cur.id || (cur.getAttribute && cur.getAttribute("id")) || "";
+      const m = /^bb_msg_id_([A-Za-z0-9_-]+)$/.exec(String(domId));
+      if (m) return [m[1]];
+      cur = cur.parentElement;
+    }
+    return out;
+  }
+
+  function msgIdOfNode(el) {
+    const ids = msgIdsOfNode(el);
+    return ids.length ? ids[0] : null;
   }
   const msgIdOfUndoSpan = msgIdOfNode;
 
@@ -786,9 +849,19 @@
     injectStyle();
     const spans = findUndoElements();
     spans.forEach((s) => {
-      const id = msgIdOfNode(s);
-      if (!id) return;
-      const o = originals.get(String(id));
+      const ids = msgIdsOfNode(s);
+      if (!ids.length) return;
+      let matchedId = null;
+      let o = null;
+      for (let i = 0; i < ids.length; i++) {
+        const cand = originals.get(String(ids[i]));
+        if (cand) {
+          matchedId = String(ids[i]);
+          o = cand;
+          break;
+        }
+      }
+      const id = matchedId || String(ids[0]);
       const signature = JSON.stringify([
         id,
         (o && o.content) || "",
@@ -803,12 +876,13 @@
       const host = s.parentElement || s;
       if (host.querySelectorAll) {
         for (const old of host.querySelectorAll(".zcap-restored")) {
-          if (old && old.remove && (!old.dataset || old.dataset.messageId === String(id))) old.remove();
+          const oldId = (old && old.dataset && old.dataset.messageId) || (old && old.getAttribute && old.getAttribute("data-message-id"));
+          if (old && old.remove && (!oldId || oldId === String(id))) old.remove();
         }
       }
       const box = document.createElement("span");
-      box.dataset = box.dataset || {};
-      box.dataset.messageId = String(id);
+      if (box.dataset) box.dataset.messageId = String(id);
+      else if (box.setAttribute) box.setAttribute("data-message-id", String(id));
       box.className = "zcap-restored";
       if (box.style) box.style.display = "block";
       if (o && o.content) box.appendChild(document.createTextNode("🔓 " + o.content));
@@ -821,9 +895,10 @@
         const allowedUrl = (value) => {
           try {
             const url = new URL(value);
-            if (url.username || url.password || url.search || url.hash) return "";
+            if (url.username || url.password || url.hash) return "";
             if (
               url.protocol === "http:" &&
+              !url.search &&
               url.hostname === "127.0.0.1" &&
               url.port === String(o.mediaPort) &&
               /^[a-f0-9]{64}$/.test(o.mediaToken || "") &&
@@ -1208,11 +1283,9 @@
     if (!enhTimer) {
       enhTimer = setTimeout(() => {
         enhTimer = null;
-        try {
-          collectRenderedMedia();
-          enhance();
-          scanSidebar();
-        } catch (e) {}
+        try { collectRenderedMedia(); } catch (e) {}
+        try { enhance(); } catch (e) {}
+        try { scanSidebar(); } catch (e) {}
       }, 120);
     }
   }
@@ -1237,6 +1310,8 @@
     parseZaloWsFrame,
     learnedUndoTypes,
     idOf,
+    msgIdOfNode,
+    msgIdsOfNode,
     contentOf,
     isEmpty,
     scan,
