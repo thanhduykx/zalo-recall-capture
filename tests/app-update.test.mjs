@@ -3,8 +3,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {execFileSync} from 'node:child_process';
-import {inspectUpdate,applyFastForward} from '../app-update.mjs';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {
+  UpdateError,
+  inspectUpdate,
+  applyFastForward,
+  readDesktopSettings,
+  sameRepositoryPath,
+  writeUpdateState,
+  readUpdateState,
+  appendUpdateLog,
+} from '../app-update.mjs';
+const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
 test('checked update fast-forwards a clean main, preserves data and refuses local modifications',async()=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'zcap-update-fixture-'));
   const source=path.join(root,'source'),client=path.join(root,'client');
@@ -18,10 +28,18 @@ test('checked update fast-forwards a clean main, preserves data and refuses loca
     await fs.writeFile(path.join(source,'app.txt'),'version two');git(source,'commit','-am','synthetic update');
     const check=await inspectUpdate(client,{fetch:true,source});assert.equal(check.available,true);assert.equal(check.behind,1);
     await assert.rejects(applyFastForward(client,'0'.repeat(40),{source}),/thay đổi/);
-    await applyFastForward(client,check.target,{source});
+    const applied=await applyFastForward(client,check.target,{source});
+    assert.deepEqual(applied,{updated:true,before:applied.before,after:check.target,depsChanged:false});
     assert.equal(await fs.readFile(path.join(client,'app.txt'),'utf8'),'version two');
     assert.equal(await fs.readFile(path.join(client,'data','fixture.txt'),'utf8'),'private local fixture');
     assert.equal((await inspectUpdate(client,{fetch:true,source})).available,false);
+    // Dependency change in package.json reports depsChanged: true.
+    await fs.writeFile(path.join(source,'package.json'),'{"name":"fixture","dependencies":{"pkg":"1.0.0"}}\n');
+    git(source,'add','package.json');git(source,'commit','-m','synthetic deps update');
+    const depCheck=await inspectUpdate(client,{fetch:true,source});
+    const depApplied=await applyFastForward(client,depCheck.target,{source});
+    assert.equal(depApplied.updated,true);
+    assert.equal(depApplied.depsChanged,true);
     // Unrelated local edits and extra files do not block an update and survive it.
     await fs.writeFile(path.join(client,'.gitignore'),'data/\nlocal/\n');await fs.writeFile(path.join(client,'notes.md'),'my notes');
     await fs.writeFile(path.join(source,'app.txt'),'version three');git(source,'commit','-am','synthetic second update');
@@ -41,5 +59,56 @@ test('checked update fast-forwards a clean main, preserves data and refuses loca
     assert.equal(path.dirname(resolved).toLowerCase(),(await fs.realpath(os.tmpdir())).toLowerCase());
     assert(path.basename(resolved).startsWith('zcap-update-fixture-'));
     await fs.rm(resolved,{recursive:true,force:true});
+  }
+});
+
+test('UpdateError name, UTF-8 BOM desktop-settings parsing, repo path comparison, state and logging',async()=>{
+  const err=new UpdateError('test msg');
+  assert.equal(err.name,'UpdateError');
+  assert.ok(err instanceof UpdateError);
+  if(process.platform==='win32'){
+    assert.equal(sameRepositoryPath('C:\\Work\\ZaloRecall','c:\\work\\zaloRecall'),true);
+  }
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'zcap-update-bom-'));
+  try{
+    await assert.rejects(readDesktopSettings(root),e=>e instanceof UpdateError&&/desktop-settings\.json/.test(e.message));
+    await fs.mkdir(path.join(root,'data'),{recursive:true});
+    await fs.writeFile(path.join(root,'data','desktop-settings.json'),'\uFEFF{"zaloExe":"C:\\\\Fake\\\\Zalo.exe","viewerPort":9333,"transport":"pipe"}','utf8');
+    const cfg=await readDesktopSettings(root);
+    assert.equal(cfg.viewerPort,9333);
+    assert.equal(cfg.zaloExe,'C:\\Fake\\Zalo.exe');
+    await fs.writeFile(path.join(root,'data','desktop-settings.json'),'{bad','utf8');
+    await assert.rejects(readDesktopSettings(root),e=>e instanceof UpdateError&&/không hợp lệ/.test(e.message));
+    await writeUpdateState(root,{phase:'installing',message:'Đang thử…'});
+    assert.equal((await readUpdateState(root)).phase,'installing');
+    await appendUpdateLog(root,'diagnostic entry one');
+    const logText=await fs.readFile(path.join(root,'data','app-update.log'),'utf8');
+    assert.match(logText,/diagnostic entry one/);
+  }finally{
+    await fs.rm(root,{recursive:true,force:true});
+  }
+});
+
+test('update-worker parses BOM settings and propagates UpdateError and log entries',async()=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'zcap-worker-e2e-'));
+  try{
+    await fs.mkdir(path.join(root,'data'),{recursive:true});
+    await fs.copyFile(path.join(repoRoot,'app-update.mjs'),path.join(root,'app-update.mjs'));
+    await fs.copyFile(path.join(repoRoot,'update-worker.mjs'),path.join(root,'update-worker.mjs'));
+    await fs.writeFile(
+      path.join(root,'data','desktop-settings.json'),
+      '\uFEFF'+JSON.stringify({zaloExe:path.join(root,'missing-Zalo.exe'),viewerPort:9333,transport:'pipe'}),
+      'utf8',
+    );
+    const run=spawnSync(process.execPath,[path.join(root,'update-worker.mjs'),'0'.repeat(40),'9333'],{cwd:root,encoding:'utf8'});
+    assert.equal(run.status,1);
+    const state=await readUpdateState(root);
+    assert.equal(state.phase,'error');
+    assert.match(state.message,/Không tìm thấy tệp Zalo\.exe/);
+    assert.doesNotMatch(state.message,/Chưa hoàn tất cập nhật\. Dữ liệu trong data/);
+    const logText=await fs.readFile(path.join(root,'data','app-update.log'),'utf8');
+    assert.match(logText,/\[step=config\] UpdateError:/);
+  }finally{
+    await fs.rm(root,{recursive:true,force:true});
   }
 });

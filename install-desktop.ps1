@@ -5,7 +5,10 @@ $exe=(Resolve-Path -LiteralPath $ZaloExe).Path
 if ((Split-Path $exe -Leaf) -ine 'Zalo.exe' -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Can duong dan Zalo.exe hop le.' }
 & (Join-Path $here 'open-app.ps1') -CheckOnly | Out-Null
 & (Join-Path $here 'lock-data.ps1') | Out-Null
-@{zaloExe=$exe;viewerPort=$ViewerPort;transport='pipe'} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $here 'data\desktop-settings.json') -Encoding UTF8
+$settingsDir = Join-Path $here 'data'
+New-Item -ItemType Directory -Path $settingsDir -Force | Out-Null
+$settingsJson = @{zaloExe=$exe;viewerPort=$ViewerPort;transport='pipe'} | ConvertTo-Json
+[System.IO.File]::WriteAllText((Join-Path $settingsDir 'desktop-settings.json'), $settingsJson, (New-Object System.Text.UTF8Encoding($false)))
 $shell=New-Object -ComObject WScript.Shell
 function Write-DesktopShortcut([string]$destination,[bool]$background) {
   $shortcut=$shell.CreateShortcut($destination)
