@@ -10,12 +10,13 @@ export function mediaCandidates(record, {includePreviews = true} = {}) {
   return candidates;
 }
 export function mediaKind(record) {
-  const type = String(record.msgType || '').toLowerCase();
-  if (type.includes('sticker') || record.content?.catId != null) return 'sticker';
-  if (type === '2' || /photo|image|gif/.test(type)) return 'image';
-  if (/link/.test(type)) return 'link';
-  if (/voice|audio/.test(type)) return 'audio';
-  if (/video/.test(type)) return 'video';
+  const type = String(record.msgType ?? '').toLowerCase();
+  // Numeric Zalo PC MSG_* constants: 4/13/401-404/2502=sticker, 2/5/7/11/2503=photo/doodle/gif, 3=voice, 18=video, 1805=link
+  if (['4', '13', '401', '402', '403', '404', '2502'].includes(type) || type.includes('sticker') || record.content?.catId != null) return 'sticker';
+  if (['2', '5', '7', '11', '2503'].includes(type) || /photo|image|gif|doodle/.test(type)) return 'image';
+  if (type === '1805' || /link/.test(type)) return 'link';
+  if (type === '3' || /voice|audio/.test(type)) return 'audio';
+  if (type === '18' || /video/.test(type)) return 'video';
   return 'file';
 }
 export function mediaView(record) {
@@ -27,9 +28,14 @@ export function trustedMediaUrl(value) {
 }
 export function storedMediaExtension(url, contentType = '') {
   const mime = contentType.split(';')[0].trim().toLowerCase();
-  const known = {'image/png':'.png','image/jpeg':'.jpg','image/gif':'.gif','image/webp':'.webp','image/jxl':'.jxl','video/mp4':'.mp4','video/webm':'.webm','application/pdf':'.pdf'};
+  const known = {
+    'image/png':'.png','image/jpeg':'.jpg','image/gif':'.gif','image/webp':'.webp','image/jxl':'.jxl',
+    'video/mp4':'.mp4','video/webm':'.webm','video/quicktime':'.mov',
+    'audio/aac':'.aac','audio/amr':'.amr','audio/mp4':'.m4a','audio/mpeg':'.mp3','audio/ogg':'.ogg','audio/wav':'.wav',
+    'application/pdf':'.pdf',
+  };
   if (known[mime]) return known[mime];
-  const extension = /\.(png|jpe?g|gif|webp|jxl|bmp|mp4|webm|mov|mp3|m4a|ogg|wav|pdf|docx?|xlsx?|pptx?|zip|rar|7z|txt|csv)(?:\?|$)/i.exec(url)?.[1];
+  const extension = /\.(png|jpe?g|gif|webp|jxl|bmp|mp4|webm|mov|mp3|m4a|aac|amr|ogg|wav|pdf|docx?|xlsx?|pptx?|zip|rar|7z|txt|csv)(?:\?|$)/i.exec(url)?.[1];
   return extension ? '.'+extension.toLowerCase() : '.bin';
 }
 

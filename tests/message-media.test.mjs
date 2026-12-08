@@ -18,3 +18,12 @@ test('stickers support thumbnail-only metadata and prefer local copies',()=>{
   assert.equal(mediaView({...record,mediaLocal:'media/123.webp'}).media,'media/123.webp');
   assert.deepEqual(mediaCandidates({content:{url:'javascript:alert(1)',params:'bad'}}),[]);
 });
+test('numeric Zalo msgTypes map to audio, sticker, image, video, link and audio extensions',()=>{
+  assert.equal(mediaView({msgType:3,content:{href:'https://voice.zdn.vn/a.aac'}}).mediaKind,'audio');
+  assert.equal(mediaView({msgType:401,content:{stickerUrl:'https://sticker.zdn.vn/ai.webp'}}).mediaKind,'sticker');
+  assert.equal(mediaView({msgType:7,content:{href:'https://gif.zdn.vn/g.gif'}}).mediaKind,'image');
+  assert.equal(mediaView({msgType:18,content:{href:'https://video.zdn.vn/v.mp4'}}).mediaKind,'video');
+  assert.equal(mediaView({msgType:1805,content:{href:'https://example.org'}}).mediaKind,'link');
+  assert.equal(storedMediaExtension('https://voice.zdn.vn/noext','audio/aac'),'.aac');
+  assert.equal(storedMediaExtension('https://voice.zdn.vn/noext','audio/amr'),'.amr');
+});

@@ -115,6 +115,55 @@ class ObserverTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bytes(key_reference), b'\0' * len(key_reference))
         self.assertFalse(observer.keys)
 
+    async def test_ping_active_cmd4_and_javascript_gzip_http_and_rich_wire_projections(self):
+        import gzip
+        # 1. cmd=4 (PING_ACTIVE) with empty {} must decode cleanly without raising / incrementing decodeErrors
+        decoded4 = decode_frame(b'\x01\x04\x00\x01{}')
+        self.assertEqual(decoded4.command, 4)
+        self.assertIsNone(decoded4.payload)
+
+        # 2. pageMsgs, chat.delete.everyone (-27), chat.vanish (-28), reactions, and controls (groupName)
+        payload = {
+            'data': {
+                'pageMsgs': [{'msgId': '501', 'cliMsgId': '5010', 'uidFrom': '88', 'idTo': '88', 'msgType': 'chat.webcontent', 'dName': 'OA Shop', 'content': {'title': 'Promo'}}],
+                'groupMsgs': [
+                    {'msgId': '502', 'uidFrom': '10', 'idTo': '99', 'msgType': 'chat.delete.everyone', 'content': {'globalMsgId': '400'}},
+                    {'msgId': '503', 'uidFrom': '10', 'idTo': '99', 'msgType': -28, 'content': {'globalMsgId': '401'}},
+                ],
+                'reactGroups': [{'uidFrom': '12', 'idTo': '99', 'ts': '1796722646496', 'content': json.dumps({'rType': 5, 'rIcon': '/-heart', 'rMsg': [{'gMsgID': 400, 'cMsgID': 4000}]})}],
+                'controls': [{'controlId': 'c1', 'content': {'act': 'join', 'data': json.dumps({'groupId': '99', 'groupName': 'Team Dev', 'sourceId': '12'})}}],
+            }
+        }
+        recs = project_messages(payload)
+        kinds = [r['kind'] for r in recs]
+        self.assertIn('msg', kinds)
+        self.assertIn('recall', kinds)
+        self.assertIn('reaction', kinds)
+        self.assertIn('conversation', kinds)
+        self.assertIn('control', kinds)
+        recalls = [r['data'] for r in recs if r['kind'] == 'recall']
+        self.assertEqual([r['recallReason'] for r in recalls], ['delete_everyone', 'vanish'])
+        self.assertEqual([r['msgIds'][0] for r in recalls], ['400', '401'])
+        conv = next(r['data'] for r in recs if r['kind'] == 'conversation')
+        self.assertEqual(conv['convName'], 'Team Dev')
+        react = next(r['data'] for r in recs if r['kind'] == 'reaction')
+        self.assertEqual(react['targetMsgId'], '400')
+        self.assertEqual(react['rIcon'], '/-heart')
+
+        # 3. HTTP text/javascript + gzip response is parsed by ZaloObserver
+        observer = ZaloObserver()
+        gz = gzip.compress(json.dumps({'data': {'msgs': [{'msgId': '777', 'uidFrom': '12', 'idTo': '0', 'msgType': 'webchat', 'content': 'from-http-js'}]}}).encode())
+        http_flow = SimpleNamespace(
+            request=SimpleNamespace(host='tt-convers-wpa.chat.zalo.me', scheme='https'),
+            response=SimpleNamespace(raw_content=gz, headers={'content-type': 'text/javascript;charset=utf-8', 'content-encoding': 'gzip'}),
+        )
+        await observer.response(http_flow)
+        self.assertEqual(observer.counts['decodeErrors'], 0)
+        exported = []
+        while not observer.queue.empty():
+            exported.append(observer.queue.get_nowait())
+        self.assertTrue(any(r.get('kind') == 'msg' and r['data']['msgId'] == '777' for r in exported))
+
 
 if __name__ == '__main__':
     unittest.main()

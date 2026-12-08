@@ -62,7 +62,9 @@ class ZaloObserver:
             return
         self.counts["httpsResponses"] += int(flow.request.scheme == "https")
         raw = flow.response.raw_content
-        if raw and len(raw) <= MAX_BYTES and "json" in flow.response.headers.get("content-type", ""):
+        content_type = flow.response.headers.get("content-type", "").lower()
+        # Zalo HTTP APIs return Content-Type: text/javascript;charset=utf-8 (as well as application/json)
+        if raw and len(raw) <= MAX_BYTES and ("json" in content_type or "javascript" in content_type):
             try:
                 encoding = flow.response.headers.get("content-encoding", "").lower()
                 if encoding in ("gzip", "deflate"):

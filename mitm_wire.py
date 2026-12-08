@@ -68,7 +68,7 @@ def decode_frame(raw: bytes, key=None) -> DecodedFrame:
     if len(raw) < 4 or len(raw) > MAX_BYTES or raw[0] != 1:
         raise ValueError("frame_header")
     command, subcommand = int.from_bytes(raw[1:3], "little"), raw[3]
-    if len(raw) == 4 or command == 2:
+    if len(raw) == 4 or command in (2, 4):
         return DecodedFrame(command, subcommand)
     envelope = json.loads(raw[4:])
     if not isinstance(envelope, dict):
@@ -90,8 +90,38 @@ def identifier(value):
     return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9:_-]{1,128}", value) else None
 
 
+def _normalize_timestamp(timestamp):
+    try:
+        timestamp = int(timestamp)
+        if timestamp < 100000000000:
+            timestamp *= 1000
+        if not 946684800000 <= timestamp < 4102444800000:
+            return None
+        return timestamp
+    except (TypeError, ValueError):
+        return None
+
+
+def _recall_reason(message: dict, content_dict: dict | None) -> str | None:
+    kind = message.get("msgType")
+    kind_l = str(kind).lower() if kind is not None else ""
+    if message.get("e2eeStatus") == 3007:
+        return "e2ee_undo"
+    if kind == -27 or kind_l == "chat.delete.everyone":
+        return "delete_everyone"
+    if kind == -28 or kind_l == "chat.vanish":
+        return "vanish"
+    if kind_l == "chat.delete":
+        return "delete"
+    if kind == 20 or kind_l == "chat.undo":
+        return "undo"
+    if content_dict and "deleteMsg" in content_dict:
+        return "undo"
+    return None
+
+
 def project_messages(payload) -> list[dict]:
-    """Export only message fields, never complete envelopes or authentication data."""
+    """Export normalized message, recall, conversation, reaction & control records, never raw envelopes or credentials."""
     if not isinstance(payload, dict):
         return []
     payload = payload.get("data", payload)
@@ -99,7 +129,9 @@ def project_messages(payload) -> list[dict]:
         return []
     records = []
     observed_at = int(time.time() * 1000)
-    for collection, group in (("msgs", False), ("groupMsgs", True)):
+
+    # 1. Messages, group messages & OA/page messages (cmd=501/510/511/521)
+    for collection, group in (("msgs", False), ("groupMsgs", True), ("pageMsgs", False)):
         messages = payload.get(collection, [])
         if not isinstance(messages, list) or len(messages) > 20000:
             continue
@@ -107,20 +139,43 @@ def project_messages(payload) -> list[dict]:
             if not isinstance(message, dict):
                 continue
             sender, recipient = identifier(message.get("uidFrom")), identifier(message.get("idTo"))
-            conversation = recipient if group or sender == "0" else sender
+            content = message.get("content")
+            content_dict = content if isinstance(content, dict) else None
+            if content_dict is None and isinstance(content, str) and content.startswith("{") and content.endswith("}"):
+                try:
+                    parsed = json.loads(content)
+                    if isinstance(parsed, dict):
+                        content_dict = parsed
+                except (ValueError, TypeError):
+                    content_dict = None
+            dest_override = identifier(content_dict.get("destId")) if content_dict else None
+            conversation = dest_override if (dest_override and dest_override != "0" and (not recipient or recipient == "0")) else (recipient if group or sender == "0" else sender)
             if not conversation:
                 continue
-            content = message.get("content")
-            if isinstance(content, dict) and "deleteMsg" in content:
-                target = identifier(content.get("globalMsgId"))
-                if target:
-                    records.append({"kind": "recall", "at": observed_at, "data": {
-                        "type": "MITM_RECALL", "msgIds": [target], "conversationId": conversation,
-                    }})
+            reason = _recall_reason(message, content_dict)
+            if reason is not None:
+                target = identifier(
+                    (content_dict.get("globalMsgId") if content_dict else None)
+                    or message.get("globalMsgId")
+                    or (content_dict.get("msgId") if content_dict else None)
+                    or message.get("msgId")
+                )
+                target_cli = identifier((content_dict.get("cliMsgId") if content_dict else None) or message.get("cliMsgId"))
+                if target or target_cli:
+                    rec_data = {
+                        "type": "MITM_RECALL",
+                        "msgIds": [target] if target else [target_cli],
+                        "conversationId": conversation,
+                        "recallReason": reason,
+                    }
+                    if target_cli:
+                        rec_data["cliMsgIds"] = [target_cli]
+                    records.append({"kind": "recall", "at": observed_at, "data": rec_data})
                 continue
             msg_id = identifier(message.get("msgId"))
             if not msg_id or not sender:
                 continue
+            cli_msg_id = identifier(message.get("cliMsgId"))
             media = {}
             file_name = ""
             if isinstance(content, dict):
@@ -140,27 +195,102 @@ def project_messages(payload) -> list[dict]:
                         value = params.get(key)
                         if key not in media and isinstance(value, str) and len(value) <= 8192 and value.startswith("https://"):
                             media[key] = value
-                content = next((content.get(key) for key in ("text", "title", "caption") if isinstance(content.get(key), str)), "")
+                content = next((content.get(key) for key in ("text", "title", "caption", "description") if isinstance(content.get(key), str)), "")
             if not isinstance(content, str) or (not content.strip() and not media):
                 continue
             kind = message.get("msgType", "webchat")
             if not isinstance(kind, (str, int)) or any(word in str(kind).lower() for word in ("signal", "e2ee", "pcloud")):
                 continue
-            timestamp = message.get("ts")
-            try:
-                timestamp = int(timestamp)
-                if timestamp < 100000000000:
-                    timestamp *= 1000
-                if not 946684800000 <= timestamp < 4102444800000:
-                    timestamp = None
-            except (TypeError, ValueError):
-                timestamp = None
+            timestamp = _normalize_timestamp(message.get("ts"))
             name = message.get("dName")
-            records.append({"kind": "msg", "at": observed_at, "data": {
+            msg_data = {
                 "msgId": msg_id, "fromUid": sender, "toUid": recipient or "0",
                 "conversationId": conversation, "isGroup": group, "convName": str(message.get("groupName") or "")[:256], "msgType": kind, "content": content[:4000],
                 "ts": timestamp, "fileName": file_name, "dName": name[:256] if isinstance(name, str) else "",
-            }})
+            }
+            if cli_msg_id:
+                msg_data["cliMsgId"] = cli_msg_id
             if media:
-                records[-1]["data"]["media"] = media
+                msg_data["media"] = media
+            records.append({"kind": "msg", "at": observed_at, "data": msg_data})
+
+    # 2. Reactions (cmd=610/611/612: reacts & reactGroups)
+    for rkey, group in (("reacts", False), ("reactGroups", True)):
+        reacts = payload.get(rkey, [])
+        if not isinstance(reacts, list) or len(reacts) > 5000:
+            continue
+        for item in reacts:
+            if not isinstance(item, dict):
+                continue
+            sender, recipient = identifier(item.get("uidFrom")), identifier(item.get("idTo"))
+            conversation = recipient if group or sender == "0" else sender
+            if not conversation or not sender:
+                continue
+            rc = item.get("content")
+            if isinstance(rc, str):
+                try:
+                    rc = json.loads(rc)
+                except (ValueError, TypeError):
+                    rc = None
+            if not isinstance(rc, dict):
+                continue
+            r_icon = str(rc.get("rIcon") or "")[:32]
+            r_type = rc.get("rType") if isinstance(rc.get("rType"), int) else 0
+            targets = rc.get("rMsg") if isinstance(rc.get("rMsg"), list) else []
+            for t in targets[:20]:
+                if not isinstance(t, dict):
+                    continue
+                target_id = identifier(t.get("gMsgID") or t.get("globalMsgId") or t.get("msgId"))
+                target_cli = identifier(t.get("cMsgID") or t.get("cliMsgId"))
+                if not target_id and not target_cli:
+                    continue
+                records.append({"kind": "reaction", "at": observed_at, "data": {
+                    "targetMsgId": target_id or "", "targetCliMsgId": target_cli or "",
+                    "conversationId": conversation, "isGroup": group, "fromUid": sender,
+                    "rIcon": r_icon, "rType": r_type, "ts": _normalize_timestamp(item.get("ts")),
+                }})
+
+    # 3. Group controls & control-channel undo/metadata (cmd=601/603)
+    controls = payload.get("controls", [])
+    if isinstance(controls, list) and len(controls) <= 5000:
+        for item in controls:
+            if not isinstance(item, dict):
+                continue
+            cobj = item.get("content")
+            if isinstance(cobj, str) and cobj.startswith("{"):
+                try:
+                    cobj = json.loads(cobj)
+                except (ValueError, TypeError):
+                    cobj = None
+            if not isinstance(cobj, dict):
+                continue
+            act = str(cobj.get("act") or cobj.get("action") or "")[:64].lower()
+            inner = cobj.get("data")
+            if isinstance(inner, str) and inner.startswith("{"):
+                try:
+                    inner = json.loads(inner)
+                except (ValueError, TypeError):
+                    inner = {}
+            inner = inner if isinstance(inner, dict) else {}
+            group_id = identifier(inner.get("groupId") or item.get("idTo"))
+            group_name = str(inner.get("groupName") or "")[:256].strip()
+            if group_id and group_name:
+                records.append({"kind": "conversation", "at": observed_at, "data": {
+                    "conversationId": group_id, "convName": group_name, "isGroup": True,
+                }})
+            if "undo" in act or "recall" in act or "delete_everyone" in act:
+                target = identifier(inner.get("globalMsgId") or inner.get("msgId") or item.get("globalMsgId"))
+                conv = identifier(inner.get("groupId") or inner.get("destId") or item.get("idTo") or item.get("uidFrom"))
+                if target and conv:
+                    records.append({"kind": "recall", "at": observed_at, "data": {
+                        "type": "MITM_RECALL", "msgIds": [target], "conversationId": conv,
+                        "recallReason": "delete_everyone" if "delete_everyone" in act else "undo",
+                    }})
+            elif act and group_id:
+                actor = identifier(inner.get("sourceId") or inner.get("creatorId") or item.get("uidFrom")) or ""
+                records.append({"kind": "control", "at": observed_at, "data": {
+                    "act": act, "conversationId": group_id, "convName": group_name,
+                    "actorUid": actor, "isGroup": True, "ts": _normalize_timestamp(item.get("ts")) or observed_at,
+                }})
+
     return records

@@ -11,7 +11,12 @@ test('MITM ingestion accepts bounded message and recall records only', () => {
   assert(!validateMitmRecord({ ...message, data: { ...message.data, msgId: '__proto__' } }));
   assert(!validateMitmRecord({ ...message, at: -1 }));
   assert(!validateMitmRecord({ ...message, kind: 'handshake-key' }));
-  assert(validateMitmRecord({ kind: 'recall', at: message.at, data: { type: 'MITM_RECALL', msgIds: ['9007199254740995'], conversationId: '12' } }));
+  assert(validateMitmRecord({ kind: 'recall', at: message.at, data: { type: 'MITM_RECALL', msgIds: ['9007199254740995'], conversationId: '12', recallReason: 'delete_everyone' } }));
+  assert(validateMitmRecord({ kind: 'msg', at: message.at, data: { ...message.data, isGroup: true, convName: 'Team', fileName: 'a.pdf', cliMsgId: '12345' } }));
+  assert(validateMitmRecord({ kind: 'conversation', at: message.at, data: { conversationId: '99', convName: 'Team Dev', isGroup: true } }));
+  assert(validateMitmRecord({ kind: 'reaction', at: message.at, data: { conversationId: '99', fromUid: '12', targetMsgId: '400', rIcon: '/-heart', rType: 5 } }));
+  assert(validateMitmRecord({ kind: 'control', at: message.at, data: { conversationId: '99', act: 'join', convName: 'Team Dev', actorUid: '12' } }));
+  assert(!validateMitmRecord({ kind: 'reaction', at: message.at, data: { conversationId: '99', fromUid: '12', targetMsgId: 'bad-id', rIcon: '/-heart', rType: 5 } }));
 });
 
 test('MITM host allowlist excludes unrelated and lookalike domains', () => {
