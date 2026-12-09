@@ -19,7 +19,8 @@ import { spawn } from "node:child_process";
 import { jxlToPng, isJxl } from "./jxl.mjs";
 import { CdpPipe } from './cdp-pipe.mjs';
 import { MitmTransport } from './mitm-transport.mjs';
-import { readZaloNameCache } from './name-cache.mjs';
+import { readZaloProfileCache } from './name-cache.mjs';
+import { readZaloSharedFiles } from './files-cache.mjs';
 import { resolveRecallOriginal, unseenRecallIds, mergeCapturedOriginal } from './recall-originals.mjs';
 import { mediaCandidates, mediaView, storedMediaExtension, trustedMediaUrl } from './message-media.mjs';
 import { timestampMs, sentTime, recallTimeline, newestFirst } from './message-time.mjs';
@@ -202,6 +203,11 @@ function nameOf(uid) {
   const u = String(uid);
   if (u === "0") return "Bạn";
   return nameByUid.get(u) || u;
+}
+const avatarByUid = new Map();     // uid -> avatar url, from Zalo's local profile cache
+function avatarOf(uid) {
+  if (uid == null) return undefined;
+  return avatarByUid.get(String(uid)) || undefined;
 }
 
 const HERE = __dir;
@@ -751,7 +757,7 @@ function recalledView() {
     }).map((o) => {
       const liveMsg = messages.get(String(o.msgId)) || (o.cliMsgId ? messages.get(msgIdByCliId.get(String(o.cliMsgId))) : undefined);
       return {
-        msgId: o.msgId, from: o.fromUid, fromName: nameOf(o.fromUid) || o.dName || r.convName, to: o.toUid, msgType: o.msgType, ts: sentTime(o), dName: o.dName,
+        msgId: o.msgId, from: o.fromUid, fromName: nameOf(o.fromUid) || o.dName || r.convName, fromAvatar: avatarOf(o.fromUid), to: o.toUid, msgType: o.msgType, ts: sentTime(o), dName: o.dName,
         recovered: !o.missing, source: o.source, recallReason: r.recallReason || undefined,
         text: extractText(o),
         reactions: reactionsSummary(o.msgId),
@@ -1087,9 +1093,22 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
       ...c,
       ...conversationView(c, conversations),
       actorName: nameOf(c.actorUid) || c.actorUid,
+      actorAvatar: avatarOf(c.actorUid),
     }));
     res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ total: matched.length, items: filtered }));
+  } else if (req.url.startsWith("/api/files")) {
+    // Read-only index of shared files from Zalo's local transfer cache.
+    const u = new URL(req.url, "http://x");
+    const limit = boundedInteger(u.searchParams.get("limit"), 1000, 10000) || 1000;
+    let items = readZaloSharedFiles(log, limit);
+    const scope = u.searchParams.get("scope");
+    if (scope === "group") items = items.filter(f => f.isGroup);
+    else if (scope === "dm") items = items.filter(f => !f.isGroup);
+    const q = (u.searchParams.get("q") || "").trim().toLocaleLowerCase("vi");
+    if (q) items = items.filter(f => f.name.toLocaleLowerCase("vi").includes(q));
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ total: items.length, items }));
   } else if (req.url.startsWith("/api/reactions")) {
     const u = new URL(req.url, "http://x");
     const msgId = u.searchParams.get("msgId") || "";
@@ -1172,8 +1191,8 @@ await loadExisting();
 function refreshZaloNames() {
   try {
     let learned = 0;
-    readZaloNameCache((uid, name) => { noteName(uid, name); learned++; }, log);
-    if (learned) { log(`name-cache: ${learned} names from local cache`); changed(); }
+    readZaloProfileCache((uid, p) => { noteName(uid, p.name); if (p.avatar) avatarByUid.set(String(uid), p.avatar); learned++; }, log);
+    if (learned) { log(`name-cache: ${learned} profiles from local cache`); changed(); }
   } catch (e) { log('name-cache: refresh failed: ' + (e && e.message)); }
 }
 refreshZaloNames();
