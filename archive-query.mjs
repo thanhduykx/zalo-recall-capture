@@ -1,8 +1,28 @@
 import {timestampMs} from './message-time.mjs';
 
+// Group ids reach us in two shapes: bare from the socket wire ("968…") and
+// 'g'-prefixed from the DOM sidebar/store ("g968…"). A conversation's name is often
+// stored under only one of them, so a lookup by the exact id alone misses the name
+// (a recall from the wire shows the raw id). Resolve across both shapes, and never
+// accept a placeholder name equal to the id itself (some records self-name).
+function resolveConversation(conversationId, conversations) {
+  const candidates = conversationId.startsWith('g')
+    ? [conversationId, conversationId.slice(1)]
+    : [conversationId, 'g' + conversationId];
+  let convName = '', isGroup = null;
+  for (const key of candidates) {
+    const info = conversations.get(key);
+    if (!info) continue;
+    if (isGroup == null && info.isGroup != null) isGroup = info.isGroup;
+    const name = info.convName;
+    if (!convName && name && name !== key && name !== conversationId) convName = name;
+  }
+  return {convName, isGroup};
+}
+
 export function conversationView(record, conversations = new Map()) {
   const conversationId = String(record?.conversationId || '');
-  const known = conversations.get(conversationId) || {};
+  const known = resolveConversation(conversationId, conversations);
   return {conversationId, convName: known.convName || record?.convName || '', isGroup: known.isGroup ?? record?.isGroup ?? null};
 }
 

@@ -1085,7 +1085,10 @@
           if (!sidebarReported.has(key)) {
             sidebarReported.add(key);
             if (sidebarReported.size > 5000) sidebarReported.delete(sidebarReported.values().next().value);
-            send("recall", { type: "SIDEBAR_RECALL", conversationId: cid, convName: name, originalText: prior });
+            // Sidebar detection has no message object, so the exact kind is unknown;
+            // emit the generic user-recall class. The authoritative WIRE/store recall,
+            // when present, still carries the precise reason (e2ee_undo/delete_everyone).
+            send("recall", { type: "SIDEBAR_RECALL", recallReason: "undo", conversationId: cid, convName: name, originalText: prior });
             emitFlow("sidebar_recall", { convId: cid, convName: name });
           }
         }
