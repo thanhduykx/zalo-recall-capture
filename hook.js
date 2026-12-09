@@ -1421,15 +1421,64 @@
 
     installDispatchObserver(store);
 
+    // Harvest uid -> display-name pairs from the store (friends, group members,
+    // profile caches) so events that only carry a uid (e.g. group join/leave)
+    // resolve a real name everywhere nameOf() is used, including past records.
+    // Read-only, bounded BFS, throttled; conservative matching avoids false names.
+    let __lastNameHarvest = 0;
+    function harvestNames(s) {
+      const now = Date.now();
+      if (now - __lastNameHarvest < 20000) return;
+      __lastNameHarvest = now;
+      const NAME_KEYS = ["dName", "displayName", "zaloName", "zName", "fullName", "name"];
+      const UID = /^\d{6,}$/;
+      const out = [], seen = new Set();
+      const nameOfVal = (v) => {
+        if (!v || typeof v !== "object") return null;
+        for (const k of NAME_KEYS) { const s2 = v[k]; if (typeof s2 === "string") { const t = s2.trim(); if (t && !UID.test(t) && t !== "undefined" && t.length <= 256) return t; } }
+        return null;
+      };
+      const uidOfVal = (v) => {
+        if (!v || typeof v !== "object") return null;
+        for (const k of ["userId", "uid", "id", "globalId"]) { const x = v[k]; if ((typeof x === "string" || typeof x === "number") && UID.test(String(x))) return String(x); }
+        return null;
+      };
+      let state;
+      try { state = s.getState(); } catch { return; }
+      const queue = [{ node: state, depth: 0 }];
+      let visited = 0;
+      while (queue.length && visited < 20000 && out.length < 8000) {
+        const { node, depth } = queue.shift();
+        if (!node || typeof node !== "object" || depth > 8) continue;
+        visited++;
+        let count = 0;
+        const entries = node instanceof Map ? node.entries() : Object.entries(node);
+        for (const [k, v] of entries) {
+          if (count++ > 2000) break;
+          if (!v || typeof v !== "object") continue;
+          if (UID.test(String(k))) { const nm = nameOfVal(v); if (nm && !seen.has(String(k))) { seen.add(String(k)); out.push([String(k), nm]); } }
+          const uid = uidOfVal(v), nm2 = nameOfVal(v);
+          if (uid && nm2 && !seen.has(uid)) { seen.add(uid); out.push([uid, nm2]); }
+          if (depth < 8) {
+            if (Array.isArray(v)) { for (let i = 0; i < Math.min(v.length, 3000); i++) { const e = v[i]; if (e && typeof e === "object") queue.push({ node: e, depth: depth + 1 }); } }
+            else queue.push({ node: v, depth: depth + 1 });
+          }
+        }
+      }
+      for (let i = 0; i < out.length; i += 1000) send("names", out.slice(i, i + 1000));
+    }
+
     const run = () => {
       try {
         scan(store);
+        harvestNames(store);
       } catch (e) {
         send("error", "scan:" + (e && e.message));
       }
     };
     const unsubscribe = store.subscribe(run);
     scan(store);
+    try { harvestNames(store); } catch (_) {}
     const stopOverlay = startOverlay();
     window.__zcapCleanup = () => {
       if (enhTimer) {
