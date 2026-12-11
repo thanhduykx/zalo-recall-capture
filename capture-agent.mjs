@@ -21,7 +21,7 @@ import { CdpPipe } from './cdp-pipe.mjs';
 import { MitmTransport } from './mitm-transport.mjs';
 import { readZaloProfileCache } from './name-cache.mjs';
 import { readZaloSharedFiles } from './files-cache.mjs';
-import { readZaloMessageHistory } from './history-cache.mjs';
+import { readZaloMessageHistory, countZaloMessageHistory } from './history-cache.mjs';
 import { resolveRecallOriginal, unseenRecallIds, mergeCapturedOriginal } from './recall-originals.mjs';
 import { mediaCandidates, mediaView, storedMediaExtension, trustedMediaUrl } from './message-media.mjs';
 import { timestampMs, sentTime, recallTimeline, newestFirst } from './message-time.mjs';
@@ -877,7 +877,7 @@ async function fingerprint(filename){const hash=createHash('sha256');for await(c
 let maintenanceOperation=false;
 async function managementRequest(req,res) {
   const pathname=new URL(req.url,'http://x').pathname;
-  if(!['/api/storage','/api/backup','/api/restore','/api/read','/api/media/retry','/api/storage/retry','/api/storage/settings','/api/storage/clean'].includes(pathname))return false;
+  if(!['/api/storage','/api/backup','/api/restore','/api/read','/api/media/retry','/api/storage/retry','/api/storage/settings','/api/storage/clean','/api/history/key'].includes(pathname))return false;
   const json=(status,value)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8'});res.end(JSON.stringify(value));};
   if(['/api/storage','/api/backup'].includes(pathname) && !['GET','HEAD'].includes(req.method)){json(405,{error:'GET required'});return true;}
   if(!['/api/storage','/api/backup'].includes(pathname) && req.method!=='POST'){json(405,{error:'POST required'});return true;}
@@ -966,6 +966,23 @@ async function managementRequest(req,res) {
       maintenanceOperation=true;ownsMaintenance=true;
       if(input.mode!=='all' && input.mode!=='limit')throw new Error('Chọn cách dọn cache hợp lệ.');
       json(200,await trimCache(PNG_CACHE,input.mode==='all'?0:storageSettings.cacheLimitMiB*1024**2));
+    } else if(pathname==='/api/history/key'){
+      // Save/clear the user's own session key (dkey) for the local message-history
+      // tab. Localhost agent + token-protected; the key is written only to the
+      // gitignored data/history-key.txt and applied in-process. Never logged or echoed.
+      const raw=typeof input.dkey==='string'?input.dkey.trim():'';
+      if(raw.length>256 || /[\r\n\0]/.test(raw))throw new Error('Khóa không hợp lệ.');
+      const keyFile=path.join(DATA_DIR,'history-key.txt');
+      if(!raw){
+        try{await fs.promises.rm(keyFile,{force:true});}catch{/* best effort */}
+        delete process.env.ZCAP_ZALO_DKEY;
+        json(200,{available:false,reason:'no-dkey',total:0});
+      } else {
+        await fs.promises.writeFile(keyFile,raw+'\n',{mode:0o600});
+        process.env.ZCAP_ZALO_DKEY=raw;
+        const total=await countZaloMessageHistory(log);
+        json(200,{available:total!=null,reason:total!=null?'ok':'open-failed',total:total||0});
+      }
     }
   }catch(error){if(res.headersSent)res.destroy();else json(400,{error:'Thao tác chưa hoàn tất. '+(error.code?'Kiểm tra dung lượng và quyền truy cập thư mục data.':error.message)});}
   finally{if(ownsMaintenance)maintenanceOperation=false;}
@@ -1197,7 +1214,7 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
   } else {
     res.writeHead(404); res.end("not found");
   }
-},{postPaths:['/api/update/check','/api/update/apply','/api/restore','/api/read','/api/media/retry','/api/storage/retry','/api/storage/settings','/api/storage/clean'],postTypes:{'/api/restore':'application/octet-stream'},allowCrossSiteGet:isAuthorizedInlineMediaRequest}));
+},{postPaths:['/api/update/check','/api/update/apply','/api/restore','/api/read','/api/media/retry','/api/storage/retry','/api/storage/settings','/api/storage/clean','/api/history/key'],postTypes:{'/api/restore':'application/octet-stream'},allowCrossSiteGet:isAuthorizedInlineMediaRequest}));
 
 const VIEWER_HTML = fs.readFileSync(path.join(__dir, "viewer.html"), "utf8");
 
