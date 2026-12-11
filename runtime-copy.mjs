@@ -120,7 +120,7 @@ export async function prepareRuntimeCopy(sourceDirectory, destinationDirectory) 
   await fs.mkdir(resolvedDestination); // Must be new; never merge into an existing installation.
   const manifestPath = path.join(resolvedDestination, 'zcap-runtime-copy.json');
   await fs.writeFile(manifestPath, JSON.stringify({ format: 1, complete: false, sourceDirectory: inspected.source }));
-  await fs.cp(inspected.source, resolvedDestination, {
+  const copyOptions = {
     recursive: true, force: false, errorOnExist: true,
     filter: async filename => {
       const stat = await fs.lstat(filename);
@@ -128,7 +128,13 @@ export async function prepareRuntimeCopy(sourceDirectory, destinationDirectory) 
       if (stat.isDirectory() && /^(?:ZaloData|User Data|web-profile)$/i.test(path.basename(filename))) throw new Error('Source contains user profile data');
       return true;
     },
-  });
+  };
+  // The destination is exclusively reserved above for the incomplete marker.
+  // Copy its children into new paths: newer Node versions reject fs.cp onto
+  // an existing root when errorOnExist is enabled, even for a directory.
+  for (const name of await fs.readdir(inspected.source)) {
+    await fs.cp(path.join(inspected.source, name), path.join(resolvedDestination, name), copyOptions);
+  }
   const archivePath = path.join(resolvedDestination, 'resources/app.asar');
   const executablePath = path.join(resolvedDestination, 'Zalo.exe');
   const [copiedArchive, copiedExecutable] = await Promise.all([fs.readFile(archivePath), fs.readFile(executablePath)]);

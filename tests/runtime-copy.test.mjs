@@ -95,6 +95,8 @@ async function fixture(t) {
 test('copy creation leaves source untouched, records hashes and refuses overwrites', async t => {
   const { root, source } = await fixture(t);
   const destination = path.join(root, 'copy');
+  await fs.writeFile(path.join(source, 'auxiliary.txt'), 'program fixture');
+  await fs.writeFile(path.join(source, 'resources', 'additional.txt'), 'nested fixture');
   const manifest = await prepareRuntimeCopy(source, destination);
   assert.equal(manifest.complete, true);
   assert.equal(manifest.originalInstallationModified, false);
@@ -102,6 +104,8 @@ test('copy creation leaves source untouched, records hashes and refuses overwrit
   assert.deepEqual(await fs.readFile(path.join(source, 'Zalo.exe')), nativeRuntime());
   assert.deepEqual(await fs.readFile(path.join(source, 'resources/app.asar')), archive());
   assert.equal(sha256(await fs.readFile(path.join(destination, 'Zalo.exe'))), manifest.copiedExeSha256);
+  assert.equal(await fs.readFile(path.join(destination, 'auxiliary.txt'), 'utf8'), 'program fixture');
+  assert.equal(await fs.readFile(path.join(destination, 'resources', 'additional.txt'), 'utf8'), 'nested fixture');
   await assert.rejects(prepareRuntimeCopy(source, destination), /EEXIST/);
   await assert.rejects(prepareRuntimeCopy(source, path.join(source, 'nested')), /separate directories/);
 });
