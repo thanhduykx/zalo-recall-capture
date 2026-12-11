@@ -177,7 +177,10 @@ export async function readZaloMessageHistory(logger = () => {}, opts = {}) {
           if (msgKey) { where.push("msgKey = ?"); params.push(String(msgKey)); }
           if (since > 0) { where.push("CAST(ts AS INTEGER) >= ?"); params.push(since); }
           const clause = where.length ? " WHERE " + where.join(" AND ") : "";
-          const sql = `SELECT msgId, content, msgKey, msgType, ts, fromUid FROM searchIndex${clause} ORDER BY CAST(ts AS INTEGER) DESC LIMIT ?`;
+          // Zalo's FTS index can hold several identical rows per message (same
+          // msgId); collapse them. Rows with no msgId keep their own rowid so
+          // distinct messages are never merged.
+          const sql = `SELECT msgId, content, msgKey, msgType, ts, fromUid FROM searchIndex${clause} GROUP BY CASE WHEN msgId IS NULL OR msgId='' THEN 'r'||rowid ELSE msgId END ORDER BY CAST(ts AS INTEGER) DESC LIMIT ?`;
           params.push(cap);
 
           db.all(sql, params, (qerr, rows) => {
@@ -228,7 +231,7 @@ export async function countZaloMessageHistory(logger = () => {}) {
         db.serialize(() => {
           db.run(`PRAGMA key='${passphrase.replace(/'/g, "''")}'`);
           db.run("PRAGMA cipher_compatibility = 3");
-          db.all("SELECT count(*) AS c FROM searchIndex", (qerr, rows) => {
+          db.all("SELECT count(DISTINCT msgId) AS c FROM searchIndex", (qerr, rows) => {
             const c = !qerr && rows && rows[0] ? Number(rows[0].c) || 0 : null;
             cleanup(db);
             resolve(c);
