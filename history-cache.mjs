@@ -9,11 +9,12 @@
 // that already ships inside the patched Zalo runtime copy this agent launches
 // (located via ZCAP_ZALO_EXE), and open with the client's own key material.
 //
-// KEY MATERIAL — the agent never extracts any secret. The passphrase is
+// KEY MATERIAL — the active session is read over the existing local CDP link.
+// The passphrase is
 // createKey(uid, dkey) with PRAGMA cipher_compatibility = 3 (SQLCipher 3):
-//   - uid  : the logged-in account id, read from the _production/<uid>/ dir name.
-//   - dkey : the session key hash, which the USER supplies via ZCAP_ZALO_DKEY.
-// Without ZCAP_ZALO_DKEY the feature stays off. dkey is used only to open the
+//   - uid  : the active account id (directory lookup only for manual fallback).
+//   - dkey : the active account's session key (or a manually supplied fallback).
+// Without a session key the feature waits for login. dkey is used only to open the
 // local file; it is never logged, returned over HTTP, or persisted here.
 //
 // searchIndex columns: msgId, content (FTS-tokenised text — lower-cased, stripped
@@ -56,16 +57,13 @@ function currentUid() {
   const uids = entries
     .filter(e => e.isDirectory() && /^\d+$/.test(e.name))
     .map(e => e.name);
-  return uids.length === 1 ? uids[0] : (uids[0] || null);
+  return uids.length === 1 ? uids[0] : null;
 }
 
 function ftsmPathFor(uid) {
   const direct = path.join(zaloDataDir(), `ftsm_${uid}.db`);
   if (fs.existsSync(direct)) return direct;
-  let names;
-  try { names = fs.readdirSync(zaloDataDir()); } catch { return null; }
-  const match = names.find(n => /^ftsm_.*\.db$/.test(n));
-  return match ? path.join(zaloDataDir(), match) : null;
+  return null;
 }
 
 // Locate the SQLCipher-enabled sqlite3 binding inside the patched runtime copy.
@@ -127,10 +125,11 @@ export async function readZaloMessageHistory(logger = () => {}, opts = {}) {
   const { limit = 200, query = "", msgKey = "", sinceTs = 0 } = opts;
   const off = reason => ({ available: false, reason, items: [] });
 
-  const dkey = process.env.ZCAP_ZALO_DKEY;
+  const hasActiveSession = Object.hasOwn(opts, 'session');
+  const dkey = hasActiveSession ? opts.session?.dkey : process.env.ZCAP_ZALO_DKEY;
   if (!dkey) return off("no-dkey");
 
-  const uid = currentUid();
+  const uid = hasActiveSession ? opts.session?.uid : currentUid();
   if (!uid) return off("no-account");
 
   const src = ftsmPathFor(uid);
@@ -156,8 +155,9 @@ export async function readZaloMessageHistory(logger = () => {}, opts = {}) {
   }
 
   const cleanup = db => {
-    try { if (db) db.close(() => {}); } catch { /* already closed */ }
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best effort */ }
+    // Windows keeps the snapshot locked until sqlite finishes closing it.
+    const remove = () => { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best effort */ } };
+    try { if (db) db.close(remove); else remove(); } catch { remove(); }
   };
 
   return await new Promise(resolve => {
@@ -220,8 +220,8 @@ export async function countZaloMessageHistory(logger = () => {}) {
     try { if (fs.existsSync(src + suffix)) fs.copyFileSync(src + suffix, tmp + suffix); } catch { /* ignore */ }
   }
   const cleanup = db => {
-    try { if (db) db.close(() => {}); } catch { /* ignore */ }
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
+    const remove = () => { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best effort */ } };
+    try { if (db) db.close(remove); else remove(); } catch { remove(); }
   };
   return await new Promise(resolve => {
     let db;

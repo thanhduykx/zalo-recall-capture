@@ -3,7 +3,6 @@ node_modules/
 __pycache__/
 *.py[cod]
 .venv-mitm/
-package-lock.json
 
 # Local runtime data & personal chat captures (MUST NEVER BE COMMITTED)
 data/*
@@ -27,6 +26,7 @@ data/_pngcache/*
 # OS files
 Thumbs.db
 .DS_Store
+dist/
 
 # Local credentials and certificate exports must not be published
 *.pem

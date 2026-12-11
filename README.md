@@ -1,123 +1,90 @@
 # Zalo Recall
 
-Kho tin nhắn cục bộ cho tài khoản Zalo PC của bạn: xem tin đã ghi nhận, đối chiếu thu hồi, tìm ảnh/sticker và mở trong cửa sổ app hoặc trình duyệt.
+**Lưu tin nhắn cục bộ và xem lại nội dung thu hồi đã ghi nhận trên Zalo PC.** Dành cho Windows 10/11 x64, giao diện tiếng Việt, có bản EXE kèm môi trường chạy.
 
-![Dashboard minh họa bằng dữ liệu tự tạo](assets/dashboard-compact.png)
+[**Tải bản Windows tại GitHub Releases**](https://github.com/thanhduykx/zalo-recall-capture/releases/latest) · [Hướng dẫn kỹ thuật](docs/technical-reference.md) · [Các thay đổi](CHANGELOG.md) · [Báo lỗi](https://github.com/thanhduykx/zalo-recall-capture/issues)
 
-## Cài đặt
+![Giao diện Zalo Recall với dữ liệu minh họa tự tạo](assets/dashboard-compact.png)
 
-Cần Windows 10/11, Zalo PC, Node.js 22+; Microsoft Edge nếu dùng cửa sổ app. Không cần quyền Administrator cho cách chạy thông thường.
+## Cài và sử dụng
+
+1. Cài **Zalo PC** và **Microsoft Edge** trên Windows 10/11 x64.
+2. Tải `ZaloRecall-1.5.0-Windows-x64.exe` trong [bản phát hành 1.5.0](https://github.com/thanhduykx/zalo-recall-capture/releases/tag/v1.5.0), rồi mở EXE. Không cần cài Node.js, npm hoặc Git.
+3. Lưu công việc đang làm trên Zalo và đồng ý thiết lập. Ứng dụng tự tìm bản Zalo mới nhất trong thư mục cài mặc định; nếu không tìm thấy, chọn `Zalo.exe` thủ công.
+4. Chọn **Có / Yes** để tạo bản sao chương trình riêng khi Zalo chặn kết nối, như bản 26.11.20 đã kiểm tra. Chọn **Không / No** khi bản Zalo đã hỗ trợ kết nối hoặc bạn đã chuẩn bị bản sao riêng.
+5. Đợi Zalo mở lại và đăng nhập nếu được yêu cầu. Mở hội thoại để Zalo nạp dữ liệu, rồi xem trong cửa sổ **Zalo Recall**.
+
+Những lần sau mở shortcut **Zalo Recall** trên Desktop. Giao diện web tương ứng ở [localhost:9333](http://localhost:9333). Bản EXE không tự thêm chương trình vào Startup.
+
+Bản sao Zalo được tạo riêng trên chính máy người dùng; bộ tải không chứa Zalo, tài khoản hoặc dữ liệu mẫu từ tài khoản thật. Chữ ký của bản sao thay đổi, còn bản cài gốc được giữ nguyên. EXE Zalo Recall hiện **chưa được ký mã**.
+
+## Chức năng
+
+- **Tin thu hồi:** đối chiếu bản gốc theo ID, phân biệt nội dung đã lưu, thiếu bản gốc và xem trước từ sidebar. Đánh dấu đã xem từng tin hoặc tất cả.
+- **Kho tin nhắn:** tìm nội dung, người gửi và hội thoại trong tin ứng dụng đã ghi nhận; có phân trang, lọc ngày giờ và bố cục danh sách/lưới.
+- **Ảnh & media:** xem ảnh, sticker, video, âm thanh và tệp còn trong kho/cache. Tệp tải thành công được giữ cục bộ, có trạng thái và nút thử lại khi nguồn còn hợp lệ.
+- **Tệp đã chia sẻ:** xem chỉ mục tệp còn trong dữ liệu Zalo trên máy.
+- **Lịch sử tin nhắn:** mở tab là tự đọc phiên đăng nhập Zalo và chỉ mục tìm kiếm cục bộ; không cần dán khóa. Khóa tự lấy chỉ dùng trong bộ nhớ, không trả về dashboard hoặc ghi xuống đĩa. Chưa đăng nhập thì tự chờ và thử lại.
+- **Hoạt động:** xem phản ứng, sự kiện nhóm và chẩn đoán kết nối đã ghi nhận.
+- **Dung lượng & sao lưu:** xuất/nhập `.zcap.gz`, giới hạn cache ảnh chuyển đổi và dọn cache mà không xóa kho tin đã lưu.
+- Giao diện sáng/tối, giờ Việt Nam, nhớ bộ lọc và trạng thái đọc giữa các cửa sổ dùng chung kho.
+
+Lịch sử lấy từ chỉ mục tìm kiếm nên nội dung có thể đã được chuẩn hóa, không phải bản gốc đầy đủ. Tìm kiếm lịch sử hiện tải tối đa 500 tin cho mỗi từ khóa; kho tin đã ghi nhận dùng phân trang riêng.
+
+## Phạm vi và giới hạn
+
+- Cần ghi nhận được nội dung trước khi tin mất, hoặc còn nguồn cục bộ/URL hợp lệ. Không lấy lại được mọi tin đã thu hồi trước khi cài.
+- File chưa tải, link hết hạn hoặc dữ liệu đã bị xóa khỏi mọi nguồn có thể không khôi phục được. Nhãn **Đã lưu trên máy** xác nhận đã có tệp cục bộ.
+- Đã kiểm tra kết nối/thu hồi theo ID trên Zalo PC 26.10.20; kết nối qua bản sao 26.11.20 và tự tải lịch sử đã hoạt động trên máy phát triển. Không cam kết các bản Zalo khác đều tương thích.
+- Chưa xác nhận trọn chuỗi gửi → lưu → thu hồi của tin mã hóa đầu cuối trên bản EXE phát hành. Kiểm thử giả lập không thay thế kết quả trên tài khoản thật.
+- Đóng cửa sổ hoặc thoát riêng biểu tượng khay hệ thống vẫn có thể để agent tiếp tục lưu nền. Xem cách dừng ở dưới.
+
+## Dữ liệu, sao lưu và nâng cấp
+
+Bản EXE 1.5.0 giải nén vào `%LOCALAPPDATA%\Programs\ZaloRecall\1.5.0-desktop.1`. Tin nhắn, tệp, cấu hình và profile riêng nằm trong `data/` bên trong thư mục đó. Không chia sẻ thư mục này hoặc bản sao lưu chứa nội dung cá nhân.
+
+Dashboard chỉ lắng nghe loopback, có kiểm tra Host/Origin và token cho thao tác thay đổi dữ liệu. Phần mềm chạy cùng tài khoản Windows vẫn có thể truy cập kho cục bộ; kho không được mã hóa toàn bộ bởi ứng dụng.
+
+Để chuyển từ bản cũ, kể cả bản chạy mã nguồn:
+
+1. Vào **Dung lượng & sao lưu → Tải bản sao lưu**.
+2. Dừng bản cũ bằng `stop.ps1` trong thư mục của bản đó, rồi đóng biểu tượng khay nếu còn.
+3. Mở EXE mới và hoàn tất thiết lập trên máy.
+4. Vào **Dung lượng & sao lưu**, chọn `.zcap.gz` rồi bấm **Nhập bản sao lưu đã chọn**.
+
+Nhập sao lưu là bổ sung, giữ bản ghi có sẵn và không nhân đôi tệp/bản thu hồi đã nhập. Không tự chuyển cấu hình kết nối, profile, khóa hoặc bản sao Zalo giữa các máy.
+
+Nút **Cập nhật** trong bản EXE dẫn đến trang phát hành chính thức. Bản chạy từ Git hỗ trợ cập nhật tiến tới trên nhánh `main` khi đủ điều kiện; không ép ghi đè mã đã sửa.
+
+## Xử lý thường gặp
+
+- **Không kết nối:** kiểm tra Zalo đã đăng nhập; mở hội thoại, đợi trạng thái kết nối. Bản chặn kết nối cần được thiết lập bằng bản sao riêng. Không cần mở lặp nhiều EXE.
+- **Lịch sử đang chờ:** giữ Zalo mở và đăng nhập. Nếu Zalo vừa đổi phiên/tài khoản, tab sẽ đọc lại phiên ở lần làm mới.
+- **Zalo vừa nâng cấp:** cấu hình có thể đang trỏ bản cũ. Dừng ứng dụng, đổi tên `data/desktop-settings.json`, mở lại EXE để thiết lập; kho tin được giữ.
+- **Cổng 9333 đang do bản khác dùng:** dừng bản cũ trước khi mở bản mới. Các bản cài ở thư mục khác nhau không tự chia sẻ kho.
+- **Muốn dừng:** chạy `powershell -NoProfile -ExecutionPolicy Bypass -File .\stop.ps1` từ thư mục cài. Script dừng agent và mở lại Zalo bình thường. Đóng biểu tượng khay nếu còn.
+- **Muốn gỡ:** dừng agent, sao lưu nếu cần, xóa shortcut và thư mục cài. Không xóa dữ liệu khi còn cần giữ kho.
+
+Khi báo lỗi, nêu phiên bản Windows/Zalo, thao tác gây lỗi và thông báo nhìn thấy. Che nội dung tin nhắn, mã tài khoản và đường dẫn cá nhân trong ảnh/log trước khi đăng công khai.
+
+## Phát triển và tự build
+
+Cần Windows, Git, Node.js 24 LTS và npm. Build EXE dùng thêm trình biên dịch C# của .NET Framework trên Windows.
 
 ```powershell
 git clone https://github.com/thanhduykx/zalo-recall-capture.git
 cd zalo-recall-capture
-npm install
-```
-
-Tải ZIP thì giải nén toàn bộ, mở PowerShell trong thư mục có `package.json` rồi chạy `npm install`.
-
-## Mở công cụ
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1
-```
-
-Trang xem ở [localhost:9333](http://localhost:9333). Mở một cuộc trò chuyện trên Zalo PC để công cụ ghi nhận tin. Nếu hiện lỗi `disallowed switch` hoặc không kết nối được, xem [cách kết nối phù hợp và giới hạn](docs/technical-reference.md#2-chọn-cách-khởi-chạy), không lặp lại cùng lệnh.
-
-**Phạm vi đã thử:** kết nối gốc trên 26.10.20; bản sao riêng của Zalo Windows 26.11.20.3672 đã đọc được kho tin. Có đường kết nối nâng cao cho bộ cài gốc 26.11.20. Không cam kết mọi phiên bản/máy đều tương thích. Chưa hoàn tất thử gửi rồi thu hồi trong chat mã hóa đầu cuối. Chi tiết và các thay đổi hệ thống nằm trong [tham chiếu kỹ thuật](docs/technical-reference.md).
-
-## Cửa sổ app và chạy cùng Windows
-
-Sau khi đã có đường kết nối hoạt động, dùng đúng EXE đã kiểm thử để cài:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install-desktop.ps1 -ZaloExe 'C:\Apps\Zalo\Zalo.exe' -RunAtLogon
-powershell -NoProfile -ExecutionPolicy Bypass -File .\start-desktop.ps1
-```
-
-Thay đường dẫn bằng EXE phù hợp trên máy của bạn. Nếu đang dùng bản sao chương trình, chọn EXE của bản sao. Chạy cùng Windows không tự làm một bản Zalo đang chặn kết nối trở nên tương thích.
-
-- Shortcut **Zalo Recall** trên Desktop mở cửa sổ riêng, dùng Edge, không có thanh tab/địa chỉ; chưa phải EXE native độc lập.
-- Mặc định khởi động nền khi đăng nhập, không tự mở app/web. Thêm `-OpenAtLogon` khi cài nếu muốn app tự hiện.
-- Icon trong khay hệ thống (có thể nằm trong nút `^`): bấm trái mở app, chuột phải mở app/web hoặc thoát icon. Đóng app/thoát icon vẫn giữ agent lưu tin nền.
-- Web và app dùng chung kho trên máy. Nhấn F5 để tải giao diện mới sau khi cập nhật.
-- Gỡ chạy cùng Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall-autostart.ps1`.
-- Chuyển thư mục hoặc cập nhật Zalo thì kiểm tra lại và cài lại shortcut. Lỗi launcher nằm trong `data/desktop-launch.err.log`.
-
-## Dùng dashboard
-
-- **Tin thu hồi:** xem bản gốc đã lưu; badge đỏ **Mới** là mục chưa xem. Nút **✓ Đã đọc tất cả** luôn nằm cạnh bộ lọc, đánh dấu toàn bộ kho thu hồi, kể cả mục chưa tải và ngoài bộ lọc. Không cần bấm từng tin; nút bị vô hiệu hóa khi tất cả đã đọc. Bật **Chưa đọc** để chỉ xem tin chưa xem.
-- **Kho tin nhắn:** tìm theo nội dung, người gửi, tên nhóm hoặc mã hội thoại; ảnh và sticker hiện trực tiếp nếu đã có tệp.
-- Khi Zalo đã tải và công cụ lưu được ảnh/sticker trước lúc thu hồi, bản xem lại cũng hiển thị media ngay trong bong bóng tin thu hồi ở Zalo PC. Nếu tệp không còn hoặc nguồn không tải được, dashboard vẫn là nơi xem bản đã lưu (nếu có).
-- **Ảnh & media:** xem ảnh, sticker, video, âm thanh và file đã ghi nhận kèm hội thoại, người gửi, ngày giờ; đồng thời xem cache còn trên máy. Cache chưa ghép được tin nhắn ghi rõ **Chưa xác định hội thoại**.
-- **Lịch sử tin nhắn:** tìm trong chỉ mục tìm kiếm cục bộ của Zalo (read-only, đọc từ đĩa, không gọi API). Tắt mặc định; chỉ bật khi bạn cấp khóa phiên (dkey) của chính mình — công cụ không tự trích bất kỳ khóa nào. Cấp bằng biến môi trường `ZCAP_ZALO_DKEY`, hoặc để `start.ps1` tự nạp, dán dkey vào `data\history-key.txt` (đã gitignore, không bao giờ commit). dkey là khóa phiên nên có thể đổi sau khi đăng nhập lại Zalo; làm mới file nếu tab báo khóa sai. Nội dung đã chuẩn hóa để tìm kiếm (thường hóa, bỏ dấu câu), không phải bản gốc đầy đủ. Binding giải mã lấy từ bản sao runtime (suy ra từ `ZCAP_ZALO_EXE`, hoặc đặt riêng `ZCAP_SQLCIPHER`).
-- Tên hội thoại được lấy từ kho/side bar của Zalo; tin nhóm từ socket giữ cờ nhóm. Khi chưa có tên, hiển thị mã hội thoại thay vì đoán tên nhóm từ người gửi.
-- Mở **Lọc ngày giờ, hội thoại & bố cục** để lọc từ/đến ngày giờ Việt Nam (bao gồm hai mốc), hội thoại, loại nội dung, giờ gửi/ghi nhận thu hồi; xếp mới/cũ trước, xem danh sách/lưới/thu gọn và gom theo ngày/hội thoại. Tệp cache chưa ghép tin dùng giờ sửa tệp. Tin không rõ giờ không được đưa vào khoảng ngày giờ.
-- File được tải theo luồng vào `data/media` khi ghi nhận URL đính kèm hợp lệ, tối đa 128 MiB/tệp, ba lượt tải đồng thời; thử URL dự phòng khi URL đầu lỗi. Bản cục bộ được giữ khi có bản ghi thu hồi và sau khi mở lại app. Nhãn **Đã lưu trên máy** xác nhận đã có bản cục bộ; link gốc có thể hết hạn. Không khôi phục được file chưa lưu mà nguồn đã bị xóa/hết hạn.
-- Link trong tin được lưu và có thể bấm mở sau thu hồi; không sao lưu nội dung trang web đích.
-- Bản xem trước ở sidebar được ghi rõ, có thể bị cắt ngắn hoặc trùng tin. Không tính nó là bản gốc đầy đủ.
-- Trạng thái đã xem lưu tại agent và đồng bộ giữa các cửa sổ/profile cùng kho, kể cả `localhost` và `127.0.0.1`. Trạng thái cũ trong trình duyệt được nhập bổ sung khi mở giao diện mới; khi tắt tự làm mới, bấm Làm mới để nhận trạng thái từ cửa sổ khác.
-- Giờ Việt Nam UTC+7. Mặc định bộ lọc/xếp thứ tự dùng giờ gửi; có thể chọn giờ công cụ ghi nhận thu hồi. Tin lịch sử thiếu giờ nằm cuối, không lấy giờ tải lại để thay thế.
-
-## Nâng cấp 1.4.0
-
-- Tin thu hồi và kho tin nhắn tải theo từng trang 100 mục, có nút **Xem thêm**; lọc được thực hiện trước khi phân trang. Ảnh & media tải 200 mục mỗi lượt.
-- Tự làm mới kiểm tra phiên bản kho; khi không đổi chỉ lấy trạng thái, không tải lại danh sách. Khi đang cuộn đọc và kho thay đổi, nút **Đi tới tin mới** cho phép chủ động mở dữ liệu mới. Những thẻ không đổi được giữ lại.
-- Từ khóa, bộ lọc, hội thoại, bố cục, tab và vị trí cuộn được nhớ trên trình duyệt. Bấm ảnh để xem ngay trong app, phóng to, chuyển ảnh bằng nút hoặc phím mũi tên; Escape đóng ảnh.
-- Tệp có trạng thái chờ tải/đang tải/đã lưu/thất bại; mục thất bại có nút **Thử tải lại** khi còn URL nguồn. Link đã hết hạn vẫn có thể thất bại sau khi thử lại.
-- Quét cache dùng I/O bất đồng bộ. Giải mã JXL chạy trong worker riêng, giới hạn hàng đợi và gộp yêu cầu trùng ảnh. Tải file ghi theo luồng, giữ giới hạn ba lượt tải đồng thời và 128 MiB mỗi tệp.
-- Khi một dòng JSONL hỏng, công cụ bỏ qua dòng đó và tiếp tục đọc các dòng sau. Ghi dữ liệu theo hàng đợi có đồng bộ xuống đĩa; lỗi ghi hiện cảnh báo và nút **Thử lưu lại**. Hàng đợi đầy cũng được báo rõ; tin đang giữ trong RAM có thể ghi lại qua nút này.
-
-### Dung lượng và sao lưu
-
-Chọn **Dung lượng & sao lưu** để xem dung lượng bản ghi, file đính kèm đã lưu và cache ảnh chuyển đổi.
-
-- Cache ảnh chuyển đổi mặc định giới hạn **512 MiB**, có thể đặt 16–16384 MiB. Kiểm tra giới hạn mỗi phút và dọn tệp cũ trước; có nút dọn theo giới hạn hoặc xóa toàn bộ cache chuyển đổi. Không xóa tin nhắn, file đính kèm đã lưu hoặc cache gốc của Zalo. Cache có thể tạm vượt giới hạn trong lúc đang tạo ảnh.
-- **Tải bản sao lưu** tạo `.zcap.gz` chứa bản ghi tin/thu hồi, tên hội thoại, trạng thái đã xem và tệp hợp lệ trong `data/media`. Không sao lưu cấu hình kết nối, chứng chỉ/khóa, log chẩn đoán hay cache gốc Zalo. Bản sao lưu chứa nội dung riêng tư như kho gốc.
-- **Khôi phục từ bản sao lưu**: chọn tệp rồi bấm **Nhập bản sao lưu đã chọn**. Công cụ kiểm tra toàn bộ gzip, định dạng và SHA-256 của media trong vùng tạm trước khi nhập. Giới hạn dữ liệu sau giải nén **2 GiB**, tối đa 1.000.000 bản ghi, tối đa 2 MiB mỗi dòng sao lưu.
-- Khôi phục **nhập bổ sung**: giữ nội dung đang có với cùng ID; bổ sung bản gốc/media còn thiếu. File trùng tên khác nội dung được đổi tên theo checksum; nhập lại cùng bản sao lưu không nhân đôi tin thu hồi hay file. Không nhập CA/private key hoặc thay đổi kết nối.
-- Nếu ổ đĩa gặp lỗi trong lúc nhập, phần đã ghi có thể đã được bổ sung; khắc phục lỗi rồi nhập lại cùng bản sao lưu để tiếp tục. Bản sao lưu không hoàn chỉnh hoặc sai checksum bị từ chối trước khi nhập bản ghi.
-
-Sau khi thay mã nguồn, khởi động lại agent qua shortcut/cách khởi chạy đang dùng rồi tải lại giao diện. Không thay đổi phương thức kết nối Zalo để dùng các chức năng mới.
-
-## Dữ liệu và quyền truy cập
-
-Tin nhắn, media, cấu hình máy và khóa/chứng chỉ riêng được giữ trong `data/` và bị Git ignore. **Không chia sẻ thư mục này**, không chép CA/private key hoặc môi trường Python sang máy khác. Chỉ chia sẻ bản mã sạch tải từ GitHub.
-
-Dashboard chỉ lắng nghe loopback, kiểm tra Host/Origin và không cho website ngoài gọi vào kho qua trình duyệt. Lệnh `npm run clean` chỉ dọn log tin/media/cache; không phải công cụ xóa toàn bộ profile, CA hoặc cấu hình.
-
-Các chương trình khác chạy cùng tài khoản Windows vẫn có thể truy cập dịch vụ cục bộ. Khóa quyền thư mục là kiểm soát truy cập, không phải mã hóa ổ đĩa.
-
-Các chế độ nâng cao có thể thêm **CA tạm vào Trusted Root của tài khoản Windows** và chuyển kết nối Zalo qua **proxy cục bộ**, hoặc tạo bản sao chương trình với chữ ký không còn hợp lệ. Chúng cần thao tác chọn riêng; xem [cơ chế, cách gỡ và giới hạn](docs/technical-reference.md#mitm-và-ca-trên-zalo-pc-gốc) trước khi dùng.
-
-Công cụ chỉ có bản gốc nếu đã quan sát hoặc tìm thấy trong nguồn còn lưu. Tin mất khỏi mọi nguồn, tệp hết hạn hoặc thiếu khóa phù hợp có thể không khôi phục được. Mở được dashboard không chứng minh thu hồi thành công; cần đối chiếu cùng ID với nội dung thử do bạn kiểm soát.
-
-## Cập nhật và kiểm tra
-
-Trong app/web, chọn **Cập nhật** ở góc trên: app kiểm tra và nếu có bản mới thì tự tải, cài rồi mở lại. Đóng hộp thoại khi còn đang kiểm tra để hủy.
-
-Cập nhật trực tiếp hiện hỗ trợ bản **git clone**, nhánh `main`, có Git/Node/npm và đã cấu hình Desktop với kết nối pipe. Công cụ lấy nhánh main từ đúng repository chính thức, chỉ gộp tiến tới (fast-forward), không reset mã hay xóa `data/`. File riêng không trùng với bản mới được giữ nguyên. Có file đã sửa trùng với bản mới, có commit riêng, bản tải ZIP hoặc chế độ kết nối khác thì cần cập nhật thủ công. Không tự tin cậy CA hay thay đổi chế độ kết nối khi cập nhật.
-
-Khi có bản mới, mã được cập nhật, thư viện được cài với script vòng đời bị tắt, rồi agent/Zalo được mở lại. App sẽ tự tải lại khi kết nối sẵn sàng. Cần mạng và quyền ghi thư mục; nếu bước cài thư viện hoặc mở lại thất bại, hộp thoại báo chưa hoàn tất và có thể cần mở lại bằng shortcut. Không có rollback tự động; dữ liệu `data/` được giữ lại. Trạng thái cập nhật nằm ở `data/app-update.json`.
-
-Nếu muốn cập nhật thủ công:
-
-```powershell
-git pull --ff-only
-npm install
+npm ci --ignore-scripts
 npm test
 npm run test:startup
 npm run test:ports
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/desktop-setup.Tests.ps1
 npm run audit:public
+npm run audit:history
 ```
 
-Kiểm tra lịch sử Git bằng `npm run audit:history`. Bộ quét báo vị trí và loại phát hiện, không in giá trị bí mật. Đây là lớp kiểm tra các mẫu đã biết, không bảo đảm tìm được mọi bí mật hay dữ liệu cá nhân trong hình ảnh.
+[Cách kết nối khi chạy từ mã nguồn](docs/technical-reference.md) · [Build và xác minh EXE](packaging/README.md).
 
-Kiểm tra UI dùng dữ liệu tự tạo, không kết nối tài khoản Zalo:
+Bản EXE thông thường dùng kết nối cục bộ qua pipe, không tự cài proxy hoặc chứng chỉ CA. Chế độ MITM là công cụ nâng cao riêng, cần Python và thao tác chọn rõ ràng; xem tài liệu kỹ thuật trước khi sử dụng.
 
-```powershell
-npm install --no-save --package-lock=false playwright@1.65.2
-npm run test:ui
-```
-
-Bộ kiểm tra kết nối nâng cao và các thao tác thử trực tiếp nằm trong [tham chiếu kỹ thuật](docs/technical-reference.md#7-kiểm-thử). Test giả lập không thay thế kiểm tra trên phiên Zalo thật.
+Tác giả: **Dương Thành Thanh Duy · [thanhduykx](https://github.com/thanhduykx)**. Dự án độc lập, không thuộc Zalo.

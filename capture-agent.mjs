@@ -22,6 +22,7 @@ import { MitmTransport } from './mitm-transport.mjs';
 import { readZaloProfileCache } from './name-cache.mjs';
 import { readZaloSharedFiles } from './files-cache.mjs';
 import { readZaloMessageHistory, countZaloMessageHistory } from './history-cache.mjs';
+import { readZaloHistorySession } from './history-session.mjs';
 import { resolveRecallOriginal, unseenRecallIds, mergeCapturedOriginal } from './recall-originals.mjs';
 import { mediaCandidates, mediaView, storedMediaExtension, trustedMediaUrl } from './message-media.mjs';
 import { timestampMs, sentTime, recallTimeline, newestFirst } from './message-time.mjs';
@@ -1005,6 +1006,12 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     if(updateOperation || maintenanceOperation){res.writeHead(409);res.end(JSON.stringify({error:'Đang có thao tác cập nhật. Vui lòng đợi.'}));return;}
     updateOperation=true;
     try {
+      if(fs.existsSync(path.join(__dir,'release.json'))){
+        if(requestUrl.pathname==='/api/update/apply')throw new UpdateError('Bản EXE được cập nhật qua trang phát hành trên GitHub.');
+        const release=JSON.parse(fs.readFileSync(path.join(__dir,'release.json'),'utf8').replace(/^\uFEFF/,''));
+        res.writeHead(200,{'content-type':'application/json'});
+        res.end(JSON.stringify({distribution:'exe',current:release.version}));return;
+      }
       const existing=await readUpdateState(__dir);
       if(['installing','restarting'].includes(existing.phase)&&Date.now()-existing.at<600000)throw new UpdateError('Đang cập nhật, vui lòng đợi.');
       if(TRANSPORT!=='pipe'||!fs.existsSync(path.join(DATA_DIR,'desktop-settings.json')))throw new UpdateError('Cập nhật trong app cần cấu hình cửa sổ Desktop và kết nối ứng dụng. Xem hướng dẫn cài shortcut trước.');
@@ -1129,14 +1136,14 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     res.end(JSON.stringify({ total: items.length, items }));
   } else if (req.url.startsWith("/api/history")) {
     // Read-only message history from Zalo's local full-text search database.
-    // Off unless the user supplies their own dkey via ZCAP_ZALO_DKEY; no secret
-    // is ever extracted, logged, or returned here.
+    // Resolve afresh on each read so login/account changes never reuse a key.
     const u = new URL(req.url, "http://x");
     const limit = boundedInteger(u.searchParams.get("limit"), 200, 5000) || 200;
     const query = (u.searchParams.get("q") || "").trim();
     const conversation = (u.searchParams.get("conversation") || "").trim();
     const sinceTs = boundedInteger(u.searchParams.get("since"), 0, Number.MAX_SAFE_INTEGER) || 0;
-    const result = await readZaloMessageHistory(log, { limit, query, msgKey: conversation, sinceTs });
+    const session = await readZaloHistorySession(attached.values());
+    const result = await readZaloMessageHistory(log, { limit, query, msgKey: conversation, sinceTs, session });
     const items = result.items.map(it => ({
       ...it,
       fromName: nameOf(it.fromUid) || undefined,

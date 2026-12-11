@@ -1,0 +1,51 @@
+ZALO RECALL 1.5.0 — Windows x64 — Desktop build 1
+
+TẢI VÀ CÀI
+1. Tải ZaloRecall-1.5.0-Windows-x64.exe từ GitHub Releases chính thức.
+2. Cần Windows 10/11 x64, Zalo PC và Microsoft Edge. Đã kèm Node.js;
+   không cần cài Node/npm/Git, không cần Administrator để chạy thông thường.
+3. Mở EXE, lưu công việc trong Zalo rồi đồng ý thiết lập.
+   Ứng dụng tự tìm bản Zalo mới nhất. Nếu chưa thấy, chọn Zalo.exe của máy.
+4. Chọn Có/Yes để tạo bản sao Zalo riêng nếu bản cài chặn kết nối,
+   như 26.11.20 đã kiểm tra. Chọn Không/No nếu bản Zalo đã hỗ trợ
+   hoặc là bản sao riêng đã chuẩn bị. Không sửa bản cài Zalo gốc.
+   Chữ ký của bản sao thay đổi; EXE Recall hiện chưa được ký mã.
+5. Đợi Zalo mở lại, đăng nhập nếu cần, mở hội thoại để tải dữ liệu.
+   Những lần sau mở shortcut Zalo Recall trên Desktop.
+
+DÙNG ỨNG DỤNG
+- Tin thu hồi: xem bản gốc đã ghi nhận, phân biệt mục thiếu và preview.
+- Kho tin nhắn / Ảnh & media / Tệp đã chia sẻ: tìm, lọc và xem tệp còn lưu.
+- Lịch sử: tự lấy phiên Zalo đang đăng nhập, không cần dán khóa.
+  Chưa đăng nhập thì chờ và tự thử lại. Chỉ mục có thể là văn bản chuẩn hóa.
+- Dung lượng & sao lưu: tải hoặc nhập bản sao lưu .zcap.gz.
+
+DỮ LIỆU VÀ GIỚI HẠN
+Cài vào %LOCALAPPDATA%\Programs\ZaloRecall\1.5.0-desktop.1.
+Kho tin, cấu hình, log và profile nằm trong data bên trong thư mục đó.
+Không chia sẻ data, bản sao lưu hoặc khóa/chứng chỉ cá nhân.
+Ứng dụng không tự thêm Startup, proxy hay CA.
+Chỉ xem lại được nội dung đã ghi nhận hoặc nguồn còn hợp lệ, không lấy lại
+mọi tin thu hồi trước khi cài. Không bảo đảm mọi bản Zalo đều tương thích.
+Tin E2EE gửi/lưu/thu hồi chưa được xác nhận trọn chuỗi trên bản EXE này.
+
+NÂNG CẤP
+Nút Cập nhật mở trang GitHub Releases. Trước khi đổi phiên bản:
+1. Xuất .zcap.gz trong Dung lượng & sao lưu của bản cũ.
+2. Chạy stop.ps1 trong thư mục bản cũ rồi đóng biểu tượng khay.
+3. Cài EXE mới, thiết lập Zalo trên chính máy này.
+4. Nhập bản sao lưu vào bản mới; không chép profile/khóa/bản sao Zalo giữa máy.
+
+DỪNG, THIẾT LẬP LẠI VÀ GỠ
+Đóng cửa sổ không dừng agent nền. Để dừng, mở PowerShell trong thư mục cài:
+powershell -NoProfile -ExecutionPolicy Bypass -File .\stop.ps1
+Script đóng Zalo đang chạy và mở lại Zalo bình thường; lưu công việc trước.
+Đóng biểu tượng khay nếu còn. Cổng 9333 bận có thể do bản cũ còn chạy.
+Để chọn lại Zalo sau nâng cấp: dừng agent, đổi tên data\desktop-settings.json
+rồi mở EXE lại. Kho tin không bị xóa.
+Để gỡ: dừng agent, sao lưu nếu cần, xóa shortcut và thư mục cài.
+
+Nguồn và hướng dẫn: https://github.com/thanhduykx/zalo-recall-capture
+Tải bản mới: https://github.com/thanhduykx/zalo-recall-capture/releases/latest
+Báo lỗi: https://github.com/thanhduykx/zalo-recall-capture/issues
+Giấy phép Node.js/thư viện đi kèm nằm trong runtime và node_modules.
