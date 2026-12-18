@@ -1,5 +1,7 @@
 # Zalo Recall
 
+**Trình xem JSON ngoại tuyến độc lập:** [hướng dẫn](offline-viewer/README.md) và [Goal nghiệm thu](offline-viewer/GOAL.md). Dùng `npm run offline:viewer`; không cần chạy, cài đặt hay kết nối Zalo.
+
 **Lưu tin nhắn cục bộ và xem lại nội dung thu hồi đã ghi nhận trên Zalo PC.** Dành cho Windows 10/11 x64, giao diện tiếng Việt, có bản EXE kèm môi trường chạy.
 
 [**Tải bản Windows tại GitHub Releases**](https://github.com/thanhduykx/zalo-recall-capture/releases/latest) · [Hướng dẫn kỹ thuật](docs/technical-reference.md) · [Các thay đổi](CHANGELOG.md) · [Báo lỗi](https://github.com/thanhduykx/zalo-recall-capture/issues)
