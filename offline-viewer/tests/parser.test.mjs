@@ -44,7 +44,9 @@ test('requires the exact archive and message shape', () => {
     const badTypes = key === 'recalled'
       ? [null, 0, 1, {}, [], 'true', 'false']
       : [null, 0, true, {}, [], '', '  \n\t', '\ud800'];
-    for (const value of badTypes) checkInvalid(asText([{ ...row, [key]: value }]));
+    for (const value of badTypes) {
+      if (key !== 'conversation' || value !== null) checkInvalid(asText([{ ...row, [key]: value }]));
+    }
   }
 });
 
@@ -103,4 +105,10 @@ test('validates file UTF-8 bytes, including a BOM and the byte cap', () => {
   assert.deepEqual(parseArchiveBytes(Buffer.from('\uFEFF' + asText())), [row]);
   assert.throws(() => parseArchiveBytes(Uint8Array.of(0xc3, 0x28)), /UTF-8/);
   assert.throws(() => parseArchiveBytes(new ArrayBuffer(2 * 1024 * 1024 + 1)), /2 MiB/);
+});
+
+
+test('unknown conversation preserves Vietnamese text without guessing a name', () => {
+  const unknown = { ...row, id: 'unlinked-1', conversation: null, text: 'Tiếng Việt đậm dấu và chuỗi gốc' };
+  assert.deepEqual(parseArchiveBytes(new TextEncoder().encode(asText([unknown, row]))), [unknown, row]);
 });

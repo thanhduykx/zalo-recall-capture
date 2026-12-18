@@ -12,7 +12,8 @@ let activeButton, archiveName = ''
 let query = createMessageQuery(data), from = '', to = ''
 const dateFrom = byId('dateFrom'), dateTo = byId('dateTo'), dateError = byId('dateError')
 const shortDay = value => value ? value.split('-').reverse().join('/') : '…'
-const initial = name => Array.from(name)[0]?.toLocaleUpperCase('vi') || 'R'
+const initial = name => name === null ? '?' : Array.from(name)[0]?.toLocaleUpperCase('vi') || 'R'
+const threadLabel = name => name === null ? 'Chưa xác định hội thoại' : name || 'Tất cả hội thoại'
 
 function element(tag, className, content) {
   const el = document.createElement(tag)
@@ -33,9 +34,10 @@ function withHighlights(el, value, terms) {
 
 function renderConversations() {
   activeButton = undefined
-  const names = [...new Set(data.map(row => row.conversation))].sort((a, b) => a.localeCompare(b, 'vi'))
+  const names = [...new Set(data.map(row => row.conversation))].sort((a, b) =>
+    a === null ? 1 : b === null ? -1 : a.localeCompare(b, 'vi'))
   conversations.replaceChildren(...['', ...names].map(name => {
-    const button = element('button', 'conversation', name || 'Tất cả hội thoại')
+    const button = element('button', 'conversation', threadLabel(name))
     button.type = 'button'
     button.title = button.textContent
     button.dataset.initial = initial(name)
@@ -56,7 +58,7 @@ function render() {
   }
   page = result.page
   const title = byId('title')
-  title.textContent = conversation || 'Tất cả hội thoại'
+  title.textContent = threadLabel(conversation)
   title.title = title.textContent
   title.dataset.initial = initial(conversation)
   byId('count').textContent = `${result.total} tin phù hợp`
@@ -78,7 +80,8 @@ function render() {
     const heading = element('div', 'meta')
     heading.append(
       withHighlights(element('strong'), row.author, terms),
-      withHighlights(element('span'), row.conversation, terms),
+      row.conversation === null ? element('span', 'badge', threadLabel(null)) :
+        withHighlights(element('span'), row.conversation, terms),
     )
     const time = element('time', '', date.format(new Date(row.timestamp)))
     time.dateTime = row.timestamp
@@ -90,7 +93,7 @@ function render() {
   messages.replaceChildren(...rows)
 }
 function reflectFilters() {
-  byId('resetFilters').disabled = !search.value && !conversation && mode.value === 'all' &&
+  byId('resetFilters').disabled = !search.value && conversation === '' && mode.value === 'all' &&
     sort.value === 'newest' && !from && !to && !dateError.textContent
   byId('datesLabel').textContent = from || to ? `Lọc ngày: ${shortDay(from)} – ${shortDay(to)}` : 'Lọc ngày'
 }

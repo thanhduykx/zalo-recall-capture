@@ -113,14 +113,14 @@ function matchingEntries(entries, { search, conversation, mode, sort, from, to }
   const matches = [];
   for (const entry of entries) {
     const { message } = entry;
-    if (conversation && message.conversation !== conversation) continue;
+    if (conversation !== '' && message.conversation !== conversation) continue;
     if (mode === 'recalled' && !message.recalled) continue;
     if (from || to) {
       const day = entry.day ??= dateKey(entry.time);
       if (day < startDay || day > endDay) continue;
     }
     if (terms.length) {
-      const visible = entry.visible ??= fold(`${message.conversation} ${message.author} ${message.text}`);
+      const visible = entry.visible ??= fold(`${message.conversation ?? ''} ${message.author} ${message.text}`);
       if (!terms.every(term => visible.includes(term))) continue;
     }
     matches.push(entry);

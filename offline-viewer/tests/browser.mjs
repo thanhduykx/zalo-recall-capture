@@ -110,6 +110,17 @@ async function exercise(page) {
   assert.deepEqual(initial.slice(1), ['48px', '48px'])
   if (page.viewportSize().width === 1440) await checkDesktop(page)
   await checkLayout(page)
+  const unlinked = { ...custom.messages[0], conversation: null, text: 'Đã gửi hồ sơ' }
+  await upload({ ...custom, messages: [unlinked, custom.messages[1]] })
+  const unknown = page.getByRole('button', { name: 'Chưa xác định hội thoại', exact: true })
+  await unknown.click()
+  assert.equal(await el('#title').textContent(), 'Chưa xác định hội thoại')
+  assert.equal(await rows.count(), 1)
+  assert.equal(await rows.locator('.body-text').textContent(), 'Đã gửi hồ sơ')
+  await el('#search').fill('da gui ho so')
+  assert.equal(await rows.locator('.body-text').textContent(), 'Đã gửi hồ sơ')
+  await el('#example').click()
+  assert.equal(await rows.count(), 12)
 
   await el('#theme').press('Enter')
   assert.equal(await el('html').getAttribute('data-theme'), 'dark')

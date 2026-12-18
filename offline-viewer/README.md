@@ -74,3 +74,5 @@ node --test offline-viewer/tests/*.test.mjs
 ```powershell
 node offline-viewer/tests/browser.mjs
 ```
+
+Nếu không biết hội thoại, đặt `conversation` thành `null` (không có dấu nháy). Bản xem sẽ ghi **Chưa xác định hội thoại** và cho lọc riêng các tin đó. Nội dung hiển thị đúng như tệp nhập: tìm không dấu vẫn khớp chữ có dấu, nhưng bản xem không tự thêm dấu vào tin gốc.

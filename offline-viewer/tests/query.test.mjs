@@ -146,3 +146,12 @@ test('overlapping terms merge and repeated marks are bounded', () => {
   const tail = 'abc '.repeat(50000) + 'Đích';
   assert.deepEqual(highlightRanges(tail, searchTerms('dich')), [[tail.length - 4, tail.length]]);
 });
+
+test('null conversation filters only unlinked messages and is not a search term', () => {
+  const known = sample('a');
+  const unknown = sample('b', { conversation: null, text: 'Đã gửi hồ sơ' });
+  const query = createMessageQuery([known, unknown]);
+  assert.equal(query().total, 2);
+  assert.deepEqual(query({ conversation: null, search: 'da gui ho so' }).rows, [unknown]);
+  assert.equal(query({ search: 'null' }).total, 0);
+});
