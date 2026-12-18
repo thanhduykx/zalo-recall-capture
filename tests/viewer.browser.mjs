@@ -40,8 +40,9 @@ const server = http.createServer(async (request,response) => {
   else if (url.pathname === '/api/stats') payload = {messages:128,recalls:3,connection,...(historyTest?{revision:'fixture-history',seenRevision:0}:{})};
   else if (url.pathname === '/api/history') {
     historyRequests++;
-    payload=historyReady?{available:true,reason:'ok',total:1,items:[{msgId:'501',content:'Lịch sử tự tải '+attack,fromUid:'0',ts:timestamp}]}:{available:false,reason:'no-dkey',total:0,items:[]};
+    payload=historyReady?{available:true,reason:'ok',total:1,items:[{msgId:'501',content:'Lịch sử tự tải '+attack,fromUid:'0',msgKey:'group-4',conversationId:'group-4',convName:'Lớp SE · Dữ liệu thử',isGroup:true,ts:timestamp}]}:{available:false,reason:'no-dkey',total:0,items:[]};
   }
+  else if (url.pathname === '/api/files') payload={total:2,items:[{name:'Tài liệu nhóm.pdf',isGroup:true,conversationId:'group-4',convName:'Lớp SE · Dữ liệu thử',size:1000,ts:timestamp},{name:'Tệp chưa ghép.zip',isGroup:false,size:500,ts:timestamp}]};
   else if (url.pathname === '/api/conversations') payload={items:[{conversationId:'group-4',convName:'Lớp SE · Dữ liệu thử',isGroup:true}]};
   else if (url.pathname === '/api/events') payload = {total:1,items:[{act:'rename',conversationId:'group-4',convName:'Lớp SE · Dữ liệu thử',isGroup:true,actorName:'Admin '+attack,ts:timestamp}]};
   else if (url.pathname === '/api/reactions') payload = {total:1,items:[{msgId:'11',convName:'Lớp SE · Dữ liệu thử',text:'Tin có phản ứng '+attack,reactions:[{icon:'/-heart',count:2,users:['Minh An']},{icon:':o',count:1,users:['Gia Linh']},{icon:':-((',count:1,users:['Bạn']}]}]};
@@ -206,7 +207,13 @@ try {
   await page.locator('#load-more').click();await page.waitForFunction(()=>document.querySelectorAll('.media-cell').length===3);
   assert.equal(await page.locator('#more').isVisible(),false);
   assert((await page.locator('.media-context').allTextContents()).some(text=>text.includes('Nhóm: Lớp SE') && text.includes('Đã lưu trên máy')));
+  assert((await page.locator('.media-cell .chat-location.unknown').count())>0);
   pass('media browsing, conversation attribution, saved copy status and load more');
+  await page.locator('[data-tab=files]').click();
+  await page.waitForFunction(()=>document.querySelectorAll('.file-row').length===2);
+  assert((await page.locator('.file-row').first().innerText()).includes('Nhóm: Lớp SE · Dữ liệu thử'));
+  assert((await page.locator('.file-row').last().innerText()).includes('Chưa rõ chat'));
+  pass('shared files show matched conversation or explicit unknown location');
   historyTest=true;
   await page.locator('[data-tab=history]').click();
   await page.waitForFunction(()=>document.querySelector('#list').textContent.includes('Đang chờ phiên Zalo'));
@@ -214,6 +221,8 @@ try {
   historyReady=true;
   await page.evaluate(()=>load({automatic:true}));
   assert.equal(await page.locator('#list .file-row').count(),1,'History retries even when archive revision stays unchanged');
+  assert((await page.locator('#list .file-row').innerText()).includes('Nhóm: Lớp SE · Dữ liệu thử'));
+  assert((await page.locator('#list .file-row').innerText()).includes('ID: group-4'));
   assert.equal(historyRequests,2);
   assert.equal(await page.evaluate(()=>window.fixtureInjected),undefined);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'History fits mobile viewport');

@@ -1127,6 +1127,21 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     const u = new URL(req.url, "http://x");
     const limit = boundedInteger(u.searchParams.get("limit"), 1000, 10000) || 1000;
     let items = readZaloSharedFiles(log, limit);
+    const messagesByUrl = new Map();
+    for (const message of messages.values()) {
+      for (const media of mediaCandidates(message)) {
+        const matches = messagesByUrl.get(media) || [];
+        matches.push(message);
+        messagesByUrl.set(media, matches);
+      }
+    }
+    items = items.map(file => {
+      const matches = messagesByUrl.get(file.url) || [];
+      const conversationIds = new Set(matches.map(message => conversationView(message, conversations).conversationId).filter(Boolean));
+      return matches.length > 0 && matches.every(message => message.conversationId) && conversationIds.size === 1
+        ? {...file, ...conversationView(matches[0], conversations), isGroup:file.isGroup}
+        : file;
+    });
     const scope = u.searchParams.get("scope");
     if (scope === "group") items = items.filter(f => f.isGroup);
     else if (scope === "dm") items = items.filter(f => !f.isGroup);
@@ -1144,11 +1159,20 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     const sinceTs = boundedInteger(u.searchParams.get("since"), 0, Number.MAX_SAFE_INTEGER) || 0;
     const session = await readZaloHistorySession(attached.values());
     const result = await readZaloMessageHistory(log, { limit, query, msgKey: conversation, sinceTs, session });
-    const items = result.items.map(it => ({
-      ...it,
-      fromName: nameOf(it.fromUid) || undefined,
-      fromAvatar: avatarOf(it.fromUid),
-    }));
+    const items = result.items.map(it => {
+      const conversation = conversationView({conversationId:it.msgKey}, conversations);
+      if (!conversation.convName && conversation.isGroup !== true) conversation.convName = nameOf(it.msgKey) || '';
+      const archived = messages.get(it.msgId);
+      const original = archived && String(archived.conversationId || '') === it.msgKey ? textOfMsg(archived) : '';
+      return {
+        ...it,
+        ...conversation,
+        content: original || it.content,
+        contentSource: original ? 'archive' : 'index',
+        fromName: nameOf(it.fromUid) || undefined,
+        fromAvatar: avatarOf(it.fromUid),
+      };
+    });
     res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ available: result.available, reason: result.reason, total: items.length, items }));
   } else if (req.url.startsWith("/api/reactions")) {
