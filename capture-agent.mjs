@@ -24,7 +24,7 @@ import { readZaloSharedFiles } from './files-cache.mjs';
 import { readZaloMessageHistory, countZaloMessageHistory } from './history-cache.mjs';
 import { readZaloHistorySession } from './history-session.mjs';
 import { resolveRecallOriginal, unseenRecallIds, mergeCapturedOriginal } from './recall-originals.mjs';
-import { mediaCandidates, mediaView, storedMediaExtension, trustedMediaUrl } from './message-media.mjs';
+import { mediaCandidates, mediaView, trustedMediaUrl } from './message-media.mjs';
 import { timestampMs, sentTime, recallTimeline, newestFirst } from './message-time.mjs';
 import {protectLocalHandler,boundedInteger,streamLocalFile} from './local-http.mjs';
 import {randomBytes,createHash} from 'node:crypto';
@@ -145,6 +145,12 @@ function extOf(url, ctype) {
 const mediaQueue = new Map();
 const downloadStates = new Map();
 const mediaSizes = new Map();
+function validateLocalMedia(record) {
+  if (record.mediaLocal && (typeof record.mediaLocal !== 'string' || !/^media\/[\w.-]+$/.test(record.mediaLocal) || !mediaSizes.has(record.mediaLocal.slice(6)))) {
+    delete record.mediaLocal;
+  }
+  return record;
+}
 let mediaWorkers = 0;
 function downloadMedia(rec) {
   const id = String(rec.msgId);
@@ -223,14 +229,23 @@ function toast(title, message) {
 
 async function loadExisting() {
   const invalid = () => {invalidRecords++;};
+  for(const file of await listFiles(MEDIA_DIR)) mediaSizes.set(file.name,file.size);
   await readRecords(CONVERSATIONS_LOG,record=>{if(!record || typeof record.conversationId!=='string')return false;noteConversation(record,false);return true;},invalid);
   await readRecords(MESSAGES_LOG,record=>{
     if(!record || !record.msgId)return false;
     const mid = String(record.msgId);
+    const hadLocalMedia = Boolean(record.mediaLocal);
+    validateLocalMedia(record);
     const merged = mergeCapturedOriginal(messages.get(mid), record, isUsableOriginal);
     messages.set(mid,merged);noteConversation({...merged,...conversations.get(String(merged.conversationId))},false);noteName(merged.fromUid,merged.dName);
     if(merged.cliMsgId)msgIdByCliId.set(String(merged.cliMsgId),mid);
-    if(merged.mediaLocal)downloadedMedia.add(mid);return true;
+    if (merged.mediaLocal) {
+      downloadedMedia.add(mid);
+      downloadStates.delete(mid);
+    } else if (hadLocalMedia && mediaView(merged).mediaKind !== 'link' && mediaCandidates(merged).some(trustedMediaUrl)) {
+      downloadStates.set(mid,'failed');
+    }
+    return true;
   },invalid);
   await readRecords(REACTIONS_LOG,record=>{
     if(!record || (!record.targetMsgId && !record.targetCliMsgId) || !record.fromUid)return false;
@@ -244,11 +259,10 @@ async function loadExisting() {
   await readRecords(RECALLS_LOG,record=>{
     if(!record || typeof record.type!=='string' || !Array.isArray(record.originals) || record.originals.some(item=>!item || typeof item!=='object') || !Array.isArray(record.msgIds))return false;
     const key=JSON.stringify([record.type,record.at,record.conversationId,record.msgIds,record.originals]);
-    if(!recallKeys.has(key)){recallKeys.add(key);recalls.push(record);record.msgIds.forEach(id=>recalledIds.add(String(id)));record.originals.forEach(o=>{if(o.cliMsgId)recalledCliIds.add(String(o.cliMsgId));});}return true;
+    if(!recallKeys.has(key)){recallKeys.add(key);record.originals.forEach(validateLocalMedia);recalls.push(record);indexRecall(record);}return true;
   },invalid);
   await readRecords(seenPath,record=>{if(typeof record?.key!=='string')return false;seenRecalls.add(record.key);return true;},invalid);
   await readRecords(FLOWS_LOG,record=>{if(!record || typeof record.stage!=='string')return false;flows.push(record);if(flows.length>500)flows.shift();return true;},invalid);
-  for(const file of await listFiles(MEDIA_DIR)) mediaSizes.set(file.name,file.size);
   log(`loaded ${messages.size} messages, ${recalls.length} recalls, ${flows.length} flows; skipped ${invalidRecords} damaged records`);
 }
 const msgStream = makeWriter(MESSAGES_LOG);
@@ -444,6 +458,18 @@ function onMessage(rec) {
   if (mediaView(merged).media && !merged.mediaLocal) downloadMedia(merged);
 }
 
+function indexRecall(record) {
+  for (const id of record.msgIds) recalledIds.add(String(id));
+  for (const original of record.originals) {
+    if (original.cliMsgId) recalledCliIds.add(String(original.cliMsgId));
+  }
+}
+
+function isRecalledMessage(message) {
+  const id = String(message.msgId), cli = String(message.cliMsgId || '');
+  return recalledIds.has(id) || recalledCliIds.has(id) || !!cli && (recalledIds.has(cli) || recalledCliIds.has(cli));
+}
+
 function onRecall(rec) {
   noteConversation(rec);
   // Global sidebar-based recall: carries the original preview text directly (no msgId).
@@ -493,8 +519,7 @@ function onRecall(rec) {
   });
   const entry = { at: rec._at || Date.now(), sentAt:timestampMs(rec.sentAt), type: rec.type, recallReason: rec.recallReason || undefined, conversationId: rec.conversationId, msgIds, originals, rawAction: rec.action };
   recalls.push(entry); changed();
-  msgIds.forEach((id) => recalledIds.add(id));
-  originals.forEach((o) => { if (o.cliMsgId) recalledCliIds.add(String(o.cliMsgId)); });
+  indexRecall(entry);
   recallStream.write(JSON.stringify(entry) + "\n");
   // Loading old history must not emit a burst of new-message desktop alerts.
   if (rec.type === 'HISTORY_RECALL') return;
@@ -559,9 +584,14 @@ class CDP {
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(this.wsUrl);
       this.ws = ws;
-      ws.addEventListener("open", () => { this.alive = true; resolve(); });
-      ws.addEventListener("error", (e) => { if (!this.alive) reject(new Error("ws error")); });
-      ws.addEventListener("close", () => { this.alive = false;this.wire.clear();this.socketIds.clear(); });
+      const timeout = setTimeout(() => { reject(new Error('CDP connection timeout')); this.close(); }, 10000);
+      ws.addEventListener("open", () => { clearTimeout(timeout); this.alive = true; resolve(); });
+      ws.addEventListener("error", () => { clearTimeout(timeout); if (!this.alive) reject(new Error("ws error")); });
+      ws.addEventListener("close", () => {
+        clearTimeout(timeout);
+        reject(new Error('CDP connection closed'));
+        this.close();
+      });
       ws.addEventListener("message", (ev) => this._onMsg(ev.data));
     });
   }
@@ -569,7 +599,10 @@ class CDP {
     this.alive = false;
     this.wire.clear();
     this.socketIds.clear();
-    for (const { reject } of this.pending.values()) reject(new Error('CDP closed'));
+    for (const { reject, timer } of this.pending.values()) {
+      clearTimeout(timer);
+      reject(new Error('CDP closed'));
+    }
     this.pending.clear();
     if (pipeBrowser && this.sessionId) {
       const sid = this.sessionId;
@@ -592,8 +625,9 @@ class CDP {
     }
     if(m.method==='Network.webSocketClosed'){this.socketIds.delete(m.params.requestId);this.wire.close(m.params.requestId);}
     if (m.id && this.pending.has(m.id)) {
-      const { resolve, reject } = this.pending.get(m.id);
+      const { resolve, reject, timer } = this.pending.get(m.id);
       this.pending.delete(m.id);
+      clearTimeout(timer);
       m.error ? reject(new Error(m.error.message || JSON.stringify(m.error))) : resolve(m.result);
       return;
     }
@@ -616,11 +650,13 @@ class CDP {
   }
   send(method, params) {
     if (pipeBrowser) return pipeBrowser.request(method, params || {}, this.sessionId);
+    if (!this.alive || this.ws?.readyState !== WebSocket.OPEN) return Promise.reject(new Error('CDP closed'));
     const id = ++this.id;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.ws.send(JSON.stringify({ id, method, params: params || {} }));
-      setTimeout(() => { if (this.pending.has(id)) { this.pending.delete(id); reject(new Error("timeout " + method)); } }, 15000);
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error("timeout " + method)); }, 15000);
+      this.pending.set(id, { resolve, reject, timer });
+      try { this.ws.send(JSON.stringify({ id, method, params: params || {} })); }
+      catch (error) { clearTimeout(timer); this.pending.delete(id); reject(error); }
     });
   }
   // Fire a CDP method but never let a slow/unsupported target block or reject the
@@ -684,23 +720,22 @@ async function listTargets() {
     const { targetInfos } = await pipeBrowser.request('Target.getTargets');
     return targetInfos.map(target => ({ ...target, id: target.targetId, webSocketDebuggerUrl: `pipe:${target.targetId}` }));
   }
-  const res = await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`, { signal: AbortSignal.timeout(3000) });
+  const origin = `http://127.0.0.1:${CDP_PORT}`;
+  const version = await fetch(`${origin}/json/version`, {signal:AbortSignal.timeout(3000),redirect:'error'});
+  if (!version.ok) throw new Error(`CDP version HTTP ${version.status}`);
+  const details = await version.json();
+  const userAgent = details['User-Agent'] || details.UserAgent || '';
+  if (typeof userAgent !== 'string' || !/Zalo\//.test(userAgent)) throw new Error('CDP endpoint is not Zalo');
+  const res = await fetch(`${origin}/json/list`, { signal: AbortSignal.timeout(3000),redirect:'error' });
   if (!res.ok) throw new Error(`CDP HTTP ${res.status}`);
-  return await res.json();
-}
-// Guard against attaching to a foreign app that grabbed the port (a status-200 probe is
-// not proof of identity). Warn once, keep running: a wrong app yields msg-store-not-found.
-let appChecked = false;
-async function checkAppIsZalo() {
-  if (appChecked) return;
-  appChecked = true;
-  try {
-    const r = await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`);
-    const j = await r.json();
-    const ua = j["User-Agent"] || j.UserAgent || "";
-    if (!/Zalo\//.test(ua)) log(`CANH BAO: port ${CDP_PORT} khong phai Zalo (UA: ${ua.slice(0, 80)}) — kiem tra lai port`);
-    else log(`target app: ${ua.slice(0, 60)}`);
-  } catch {}
+  const targets = await res.json();
+  if (!Array.isArray(targets)) throw new Error('Invalid CDP target list');
+  return targets.filter(target => {
+    try {
+      const url = new URL(target.webSocketDebuggerUrl);
+      return url.protocol === 'ws:' && ['127.0.0.1','localhost'].includes(url.hostname) && Number(url.port || 80) === CDP_PORT && !url.username && !url.password;
+    } catch { return false; }
+  });
 }
 async function attachLoop() {
   let announced = false;
@@ -710,8 +745,11 @@ async function attachLoop() {
       const targets = await listTargets();
       connection.state = 'connected';
       if (lastErr) { log("CDP poll recovered"); lastErr = null; }
-      if (!announced) { if (!pipeBrowser) await checkAppIsZalo(); log(`CDP up via ${TRANSPORT}; ${targets.length} targets`); announced = true; }
+      if (!announced) { log(`CDP up via ${TRANSPORT}; ${targets.length} targets`); announced = true; }
       const targetIds = new Set(targets.map(t => t.id));
+      for (const [id,cdp] of attached) {
+        if (!targetIds.has(id) || !cdp.alive) { cdp.close(); attached.delete(id); }
+      }
       for (const staleId of targetBackoff.keys()) {
         if (!targetIds.has(staleId)) targetBackoff.delete(staleId);
       }
@@ -737,6 +775,10 @@ async function attachLoop() {
       }
     } catch (e) {
       connection.state = 'disconnected';
+      if (e.message === 'CDP endpoint is not Zalo') {
+        for (const cdp of attached.values()) cdp.close();
+        attached.clear();
+      }
       // only log on transition, otherwise a dead port spams every 3s
       if (lastErr !== e.message) { log("CDP poll error:", e.message); lastErr = e.message; }
     }
@@ -753,9 +795,7 @@ function recalledView() {
     at: timestampMs(r.at), sentAt:timestampMs(r.sentAt), type: r.type, recallReason: r.recallReason || undefined, conversationId: r.conversationId,
     ...conversationView(r,conversations),
     items: r.originals.map(o => {
-      const mapped = o.msgId != null && !messages.has(String(o.msgId)) ? msgIdByCliId.get(String(o.msgId)) : null;
-      const target = mapped ? { ...o, msgId: mapped } : o;
-      return resolveRecallOriginal(target, messages, isUsableOriginal);
+      return resolveRecallOriginal(o, messages, isUsableOriginal, msgIdByCliId);
     }).map((o) => {
       const liveMsg = messages.get(String(o.msgId)) || (o.cliMsgId ? messages.get(msgIdByCliId.get(String(o.cliMsgId))) : undefined);
       return {
@@ -798,7 +838,7 @@ function searchArchive(q, limit, params = new URLSearchParams()) {
     for(const message of messages.values()) {
       const text=textOfMsg(message),media=mediaView(message);
       if(!text && !media.media)continue;
-      rows.push({msgId:message.msgId,fromName:nameOf(message.fromUid),fromUid:message.fromUid,...conversationView(message,conversations),ts:sentTime(message),text:typeof text==='string'?text:'',recalled:recalledIds.has(String(message.msgId)),reactions:reactionsSummary(message.msgId),editHistory:message.editHistory||undefined,quote:message.quote||undefined,...media,downloadState:downloadStates.get(String(message.msgId)) || (media.mediaSaved?'saved':null)});
+      rows.push({msgId:message.msgId,fromName:nameOf(message.fromUid),fromUid:message.fromUid,...conversationView(message,conversations),ts:sentTime(message),text:typeof text==='string'?text:'',recalled:isRecalledMessage(message),reactions:reactionsSummary(message.msgId),editHistory:message.editHistory||undefined,quote:message.quote||undefined,...media,downloadState:downloadStates.get(String(message.msgId)) || (media.mediaSaved?'saved':null)});
     }
     searchCache={revision,rows};
   }
@@ -909,7 +949,10 @@ async function managementRequest(req,res) {
           else await fs.promises.copyFile(path.join(staged.directory,file),path.join(MEDIA_DIR,destination),fs.constants.COPYFILE_EXCL);
           mediaSizes.set(destination,(await fs.promises.stat(path.join(MEDIA_DIR,destination))).size);remapped.set('media/'+file,'media/'+destination);
         }
-        const remap=record=>{if(record.mediaLocal){if(remapped.has(record.mediaLocal))record.mediaLocal=remapped.get(record.mediaLocal);else if(!fs.existsSync(path.join(MEDIA_DIR,path.basename(record.mediaLocal))))delete record.mediaLocal;}return record;};
+        const remap=record=>{
+          if(remapped.has(record.mediaLocal))record.mediaLocal=remapped.get(record.mediaLocal);
+          return validateLocalMedia(record);
+        };
         const known=new Set(recalls.map(record=>JSON.stringify([record.type,record.at,record.conversationId,record.msgIds])));
         const knownControls=new Set(controls.map(record=>JSON.stringify([record.act,record.at,record.conversationId,record.actorUid])));
         const knownReactions=new Set(allReactionRecords().map(record=>JSON.stringify([String(record.targetMsgId||''),String(record.targetCliMsgId||''),String(record.fromUid||''),String(record.rIcon||''),record.rType??0])));
@@ -917,10 +960,15 @@ async function managementRequest(req,res) {
           if(kind==='message'){
             remap(value);const id=String(value.msgId),existing=messages.get(id);
             const merged=existing?mergeCapturedOriginal(value,existing,isUsableOriginal):value;
-            if(existing?.mediaLocal && fs.existsSync(path.join(MEDIA_DIR,path.basename(existing.mediaLocal))))merged.mediaLocal=existing.mediaLocal;
+            if(existing?.mediaLocal && mediaSizes.has(path.basename(existing.mediaLocal)))merged.mediaLocal=existing.mediaLocal;
+            validateLocalMedia(merged);
             messages.set(id,merged);noteName(merged.fromUid,merged.dName);noteConversation(merged);
             if(merged.cliMsgId){msgIdByCliId.set(String(merged.cliMsgId),id);attachPendingReactions(merged.cliMsgId,id);}
-            msgStream.write(JSON.stringify(merged)+'\n');if(merged.mediaLocal)downloadedMedia.add(id);
+            if (!existing || JSON.stringify(merged) !== JSON.stringify(existing)) msgStream.write(JSON.stringify(merged)+'\n');
+            if (merged.mediaLocal) {
+              downloadedMedia.add(id);
+              downloadStates.delete(id);
+            }
           } else if(kind==='conversation')noteConversation(value);
           else if(kind==='seen')await markRead([value.key]);
           else if(kind==='reaction'){
@@ -932,7 +980,7 @@ async function managementRequest(req,res) {
             if(!knownControls.has(ckey)){knownControls.add(ckey);controls.push(value);if(controls.length>1000)controls.shift();controlStream.write(JSON.stringify(value)+'\n');}
           } else if(kind==='recall'){
             value.originals.forEach(remap);const key=JSON.stringify([value.type,value.at,value.conversationId,value.msgIds]);
-            if(!known.has(key)){known.add(key);recalls.push(value);value.msgIds.forEach(id=>recalledIds.add(String(id)));recallStream.write(JSON.stringify(value)+'\n');}
+            if(!known.has(key)){known.add(key);recalls.push(value);indexRecall(value);recallStream.write(JSON.stringify(value)+'\n');}
           }
           // Keep the bounded writer queue below its high-water mark during imports.
           if(writers.some(writer=>writer.pending.length>500))await Promise.all(writers.map(writer=>writer.flush()));
@@ -1077,11 +1125,15 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     const kind = u.searchParams.get("kind") || "";
     const limit = boundedInteger(u.searchParams.get("limit"),120,500) || 120;
     const offset = boundedInteger(u.searchParams.get("offset"),0,1000000);
-    const archived = [...messages.values()].filter(m => mediaView(m).media && mediaView(m).mediaKind !== 'link').map(m => {
-      const view = mediaView(m), local = m.mediaLocal ? path.join(MEDIA_DIR,path.basename(m.mediaLocal)) : null;
-      let size = 0; try {if(local) size = mediaSizes.get(path.basename(local)) || 0;} catch {}
-      return {...view,downloadState:downloadStates.get(String(m.msgId)) || (view.mediaSaved?'saved':null),...conversationView(m,conversations),fromName:nameOf(m.fromUid),text:textOfMsg(m),msgId:m.msgId,ts:sentTime(m),mtime:sentTime(m),url:view.media,f:view.fileName || String(m.msgId),ext:local ? path.extname(local).slice(1) : '',kind:view.mediaKind,size};
-    });
+    const archived = [];
+    for (const m of messages.values()) {
+      const view = mediaView(m);
+      if (!view.media || view.mediaKind === 'link') continue;
+      const local = m.mediaLocal ? path.basename(m.mediaLocal) : null;
+      const size = local ? mediaSizes.get(local) || 0 : 0;
+      const ts = sentTime(m);
+      archived.push({...view,downloadState:downloadStates.get(String(m.msgId)) || (view.mediaSaved?'saved':null),...conversationView(m,conversations),fromName:nameOf(m.fromUid),text:textOfMsg(m),msgId:m.msgId,ts,mtime:ts,url:view.media,f:view.fileName || String(m.msgId),ext:local ? path.extname(local).slice(1) : '',kind:view.mediaKind,size});
+    }
     let idx = [...archived,...getMediaIndex().map(m=>({...m,f:m.rel,ts:m.mtime,conversationId:'',convName:'',isGroup:null}))];
     idx = filterArchive(idx,u.searchParams);
 

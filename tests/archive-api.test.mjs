@@ -83,12 +83,18 @@ test('real archive API retains recalled files after reload and filters group med
       const sharedFiles=await (await fetch(origin+'/api/files')).json();
       assert.equal(sharedFiles.items.find(file=>file.name==='Unique.pdf').convName,'Nhóm lớp');
       assert.equal(sharedFiles.items.find(file=>file.name==='Shared.pdf').conversationId,undefined,'same URL in multiple chats must stay unattributed');
+      const missingFile=(await(await fetch(origin+'/api/search?q=unique')).json()).results.find(row=>row.msgId==='96');
+      assert.equal(missingFile.mediaSaved,false,'a missing attachment must not be shown as saved');
+      assert.equal(missingFile.media,'https://file.zdn.vn/unique.pdf');
+      assert.equal(missingFile.downloadState,'failed');
       // Verify quote context appears in recalledView() and searchArchive()
       if(cycle===0){
         await fs.appendFile(path.join(directory,'data','messages.jsonl'),'\n'+JSON.stringify({msgId:'94',fromUid:'1',conversationId:'6',content:'Reply with quote',ts:ts+2500,quote:{msgId:'91',dName:'Bạn',text:'Tài liệu.pdf'}}));
         await fs.appendFile(path.join(directory,'data','messages.jsonl'),'\n'+JSON.stringify({msgId:'95',fromUid:'1',conversationId:'6',msgType:'chat.undo',content:{deleteMsg:1,globalMsgId:'95'},ts:ts+2550}));
         await fs.appendFile(path.join(directory,'data','recalls.jsonl'),JSON.stringify({at:ts+2600,type:'WIRE_RECALL',recallReason:'undo',conversationId:'6',msgIds:['94'],originals:[{msgId:'94',missing:true}]})+'\n');
         await fs.appendFile(path.join(directory,'data','recalls.jsonl'),JSON.stringify({at:ts+2650,type:'WIRE_RECALL',recallReason:'undo',conversationId:'6',msgIds:['95'],originals:[{msgId:'95',missing:true}]})+'\n');
+        await fs.appendFile(path.join(directory,'data','messages.jsonl'),'\n'+JSON.stringify({msgId:'99',cliMsgId:'9999',fromUid:'1',conversationId:'6',content:'Late original fixture',ts:ts+2700})+'\n');
+        await fs.appendFile(path.join(directory,'data','recalls.jsonl'),JSON.stringify({at:ts+2800,type:'WIRE_RECALL',conversationId:'6',msgIds:['pending-id'],originals:[{msgId:'pending-id',cliMsgId:'9999',missing:true}]})+'\n');
       }else{
         const qSearch=await (await fetch(origin+'/api/search?q=Reply&conversation=6')).json();
         assert.equal(qSearch.results[0].quote.text,'Tài liệu.pdf');
@@ -97,6 +103,11 @@ test('real archive API retains recalled files after reload and filters group med
         assert.equal(r94.quote.text,'Tài liệu.pdf');
         const r95=qRec.recalls.flatMap(e=>e.items).find(i=>i.msgId==='95');
         assert.equal(r95.recovered,false,'undo payload object must never be treated as a recovered original');
+        const late=qRec.recalls.flatMap(e=>e.items).find(i=>i.msgId==='99');
+        assert.equal(late.recovered,true);
+        assert.equal(late.text,'Late original fixture');
+        const lateSearch=await (await fetch(origin+'/api/search?q=Late%20original')).json();
+        assert.equal(lateSearch.results[0].recalled,true);
       }
       if(cycle===0){
         await fs.writeFile(path.join(directory,'release.json'),JSON.stringify({version:'1.5.0'}));

@@ -8,9 +8,9 @@ export async function fetchAttachment(record, {fetcher = fetch, maxBytes = 128 *
   if (mediaKind(record) === 'link') throw new Error('Link has no attachment');
   for (const original of mediaCandidates(record,{includePreviews:!['file','video','audio'].includes(mediaKind(record))}).filter(trustedMediaUrl)) {
     const signal = AbortSignal.timeout(timeout);
-    let handle,temporary;
+    let handle,temporary,response;
     try {
-      let target = original, response;
+      let target = original;
       for (let redirects = 0; redirects < 5; redirects++) {
         if (!trustedMediaUrl(target)) throw new Error('Untrusted redirect');
         response = await fetcher(target, {signal, redirect:'manual'});
@@ -39,7 +39,11 @@ export async function fetchAttachment(record, {fetcher = fetch, maxBytes = 128 *
       if(handle){await handle.sync();await handle.close();handle=null;await fs.rename(temporary,path.join(directory,file));temporary=null;return {file,size,extension};}
       return {bytes:Buffer.concat(chunks), extension};
     } catch { /* Try the next original URL when a CDN URL has expired. */ }
-    finally{await handle?.close().catch(()=>{});if(temporary)await fs.unlink(temporary).catch(()=>{});}
+    finally{
+      if(response?.body && !response.body.locked)await response.body.cancel().catch(()=>{});
+      await handle?.close().catch(()=>{});
+      if(temporary)await fs.unlink(temporary).catch(()=>{});
+    }
   }
   throw new Error('No attachment could be saved');
 }

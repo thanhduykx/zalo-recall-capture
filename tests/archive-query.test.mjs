@@ -16,6 +16,14 @@ test('filters before pagination, searches group names, inclusive times, missing 
   assert.equal(filterArchive([{mediaKind:'file',text:'Plain text'}],new URLSearchParams({kind:'file'})).length,0);
 });
 
+test('archive sorting evaluates each timestamp once and preserves ties',()=>{
+  const rows=[{ts:morning+1000,id:1},{ts:morning,id:2},{ts:morning,id:3},{ts:null,id:4}];
+  let calls=0;
+  const sorted=filterArchive(rows,new URLSearchParams({sort:'asc'}),row=>{calls++;return row.ts;});
+  assert.deepEqual(sorted.map(row=>row.id),[2,3,1,4]);
+  assert.equal(calls,rows.length);
+});
+
 test('group identity survives wire normalization and metadata can arrive after messages',()=>{
   const record=projectSocketMessages({groupMsgs:[{msgId:'91',uidFrom:'1',idTo:'4',groupName:'Nhóm lớp',content:'hello'}]})[0].data;
   assert.equal(record.isGroup,true);
@@ -45,6 +53,13 @@ test('file capture tries another URL, preserves extension and refuses expired/em
   assert.equal(calls.length,2);assert.equal(attachment.extension,'.docx');assert.equal(attachment.bytes.toString(),'document bytes');
   for(const body of ['', 'too large']) await assert.rejects(fetchAttachment(record,{maxBytes:2,fetcher:async()=>new Response(body)}));
   await assert.rejects(fetchAttachment(record,{fetcher:async()=>new Response('<html>Expired</html>',{headers:{'content-type':'text/html'}})}));
+});
+
+test('attachment download releases the body of an unsuccessful CDN response',async()=>{
+  let cancelled=false;
+  const response=new Response(new ReadableStream({cancel(){cancelled=true;}}),{status:404});
+  await assert.rejects(fetchAttachment({msgType:'chat.file',content:{url:'https://files.zdn.vn/missing.pdf'}},{fetcher:async()=>response}));
+  assert.equal(cancelled,true);
 });
 
 test('blocks redirect to non-Zalo hosts and never fetches shared pages',async()=>{

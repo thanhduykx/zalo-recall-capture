@@ -61,6 +61,7 @@ function currentUid() {
 }
 
 function ftsmPathFor(uid) {
+  if (!/^\d+$/.test(String(uid))) return null;
   const direct = path.join(zaloDataDir(), `ftsm_${uid}.db`);
   if (fs.existsSync(direct)) return direct;
   return null;
@@ -115,6 +116,28 @@ function normalizeRow(r) {
   };
 }
 
+async function snapshotHistory(source) {
+  const directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'zcap-hist-'));
+  const filename = path.join(directory, 'ftsm.db');
+  const remove = () => fs.promises.rm(directory, { recursive: true, force: true }).catch(() => {});
+  try {
+    await fs.promises.copyFile(source, filename);
+    for (const suffix of ['-wal', '-shm']) {
+      try { await fs.promises.copyFile(source + suffix, filename + suffix); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+  } catch (error) {
+    await remove();
+    throw error;
+  }
+  return {filename, cleanup(db) {
+    // Windows keeps the snapshot locked until SQLite closes its handles.
+    if (!db) return remove();
+    try { db.close(remove); }
+    catch { return remove(); }
+  }};
+}
+
 /**
  * Read message history from the local FTS database, read-only.
  * Resolves to { available, reason, items }. Never rejects.
@@ -145,20 +168,10 @@ export async function readZaloMessageHistory(logger = () => {}, opts = {}) {
   const ftsMatch = sanitizeFtsQuery(query);
   const since = Number(sinceTs) || 0;
 
-  let tmpDir;
-  try { tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zcap-hist-")); }
-  catch (e) { logger("history-cache: tmp dir failed: " + (e && e.message)); return off("tmp-failed"); }
-  const tmp = path.join(tmpDir, "ftsm.db");
-
-  for (const suffix of ["", "-wal", "-shm"]) {
-    try { if (fs.existsSync(src + suffix)) fs.copyFileSync(src + suffix, tmp + suffix); } catch { /* sidecar may vanish */ }
-  }
-
-  const cleanup = db => {
-    // Windows keeps the snapshot locked until sqlite finishes closing it.
-    const remove = () => { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best effort */ } };
-    try { if (db) db.close(remove); else remove(); } catch { remove(); }
-  };
+  let snapshot;
+  try { snapshot = await snapshotHistory(src); }
+  catch (error) { logger('history-cache: snapshot failed: ' + error.code); return off('tmp-failed'); }
+  const {filename:tmp,cleanup} = snapshot;
 
   return await new Promise(resolve => {
     let settled = false;
@@ -213,16 +226,9 @@ export async function countZaloMessageHistory(logger = () => {}) {
   const passphrase = createKey(uid, dkey);
   if (!passphrase) return null;
 
-  let tmpDir;
-  try { tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "zcap-histc-")); } catch { return null; }
-  const tmp = path.join(tmpDir, "ftsm.db");
-  for (const suffix of ["", "-wal", "-shm"]) {
-    try { if (fs.existsSync(src + suffix)) fs.copyFileSync(src + suffix, tmp + suffix); } catch { /* ignore */ }
-  }
-  const cleanup = db => {
-    const remove = () => { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best effort */ } };
-    try { if (db) db.close(remove); else remove(); } catch { remove(); }
-  };
+  let snapshot;
+  try { snapshot = await snapshotHistory(src); } catch { return null; }
+  const {filename:tmp,cleanup} = snapshot;
   return await new Promise(resolve => {
     let db;
     try {
@@ -243,4 +249,4 @@ export async function countZaloMessageHistory(logger = () => {}) {
 }
 
 // Exposed for tests.
-export const __test = { createKey, sanitizeFtsQuery, normalizeRow };
+export const __test = { createKey, sanitizeFtsQuery, normalizeRow, snapshotHistory };

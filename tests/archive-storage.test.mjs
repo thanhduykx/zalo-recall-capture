@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {Readable,Writable} from 'node:stream';
 import {gzipSync,gunzipSync} from 'node:zlib';
-import {readRecords,RecordWriter,trimCache} from '../archive-storage.mjs';
+import {readRecords,RecordWriter,trimCache,atomicJson} from '../archive-storage.mjs';
 import {writeBackup,stageBackup,discardStaging} from '../archive-backup.mjs';
 import {fetchAttachment} from '../media-download.mjs';
 
@@ -26,6 +26,17 @@ test('disk write failure retains the pending batch and an explicit retry persist
   writer.write('{"id":1}\n');await assert.rejects(writer.flush());assert.equal(writer.pending.length,1);assert(states.includes('error'));
   await fs.mkdir(parent);await writer.flush();assert.equal(writer.pending.length,0);assert.equal(states.at(-1),'ready');
   assert.equal(await fs.readFile(writer.filename,'utf8'),'{"id":1}\n');
+}));
+test('failed configuration replacement preserves the previous file',async t=>temporary(async directory=>{
+  const filename=path.join(directory,'settings.json');
+  await fs.writeFile(filename,'{"cacheLimitMiB":512}');
+  const rename=t.mock.method(fs,'rename',async()=>{throw Object.assign(new Error('busy'),{code:'EBUSY'});});
+  try{
+    await assert.rejects(atomicJson(filename,{cacheLimitMiB:32}),{code:'EBUSY'});
+    assert.equal(await fs.readFile(filename,'utf8'),'{"cacheLimitMiB":512}');
+    assert.equal(rename.mock.callCount(),5);
+    assert.deepEqual(await fs.readdir(directory),['settings.json']);
+  }finally{rename.mock.restore();}
 }));
 test('streamed archive backup round trips media and records; excludes settings and keys',()=>temporary(async directory=>{
   const media=path.join(directory,'media');await fs.mkdir(media);const payload=Buffer.alloc(800000,37);await fs.writeFile(path.join(media,'photo.png'),payload);await fs.writeFile(path.join(media,'voice.aac'),Buffer.from('ADTS'));await fs.writeFile(path.join(media,'private.key'),'never-export');

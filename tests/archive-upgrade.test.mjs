@@ -2,7 +2,42 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import http from 'node:http';
 import {fixtureAgent} from './upgrade-fixture.mjs';
+
+test('TCP capture verifies Zalo identity before requesting renderer targets and rechecks after reconnect',async()=>{
+  let userAgent='ForeignBrowser/1',versionRequests=0,listRequests=0;
+  const server=http.createServer((req,res)=>{
+    res.setHeader('Content-Type','application/json');
+    if(req.url==='/json/version'){versionRequests++;res.end(JSON.stringify({'User-Agent':userAgent}));}
+    else if(req.url==='/json/list'){listRequests++;res.end('[]');}
+    else {res.writeHead(404);res.end();}
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  let agent;
+  async function until(condition){
+    for(let attempt=0;attempt<100;attempt++){
+      if(await condition())return;
+      await new Promise(resolve=>setTimeout(resolve,50));
+    }
+    assert.fail('CDP state did not update');
+  }
+  try{
+    agent=await fixtureAgent({count:0,cdpPort:server.address().port});
+    const state=async()=> (await(await fetch(agent.origin+'/api/stats')).json()).connection.state;
+    await until(async()=>versionRequests>0 && await state()==='disconnected');
+    assert.equal(listRequests,0);
+    userAgent='Zalo/fixture';
+    await until(async()=>listRequests>0 && await state()==='connected');
+    const acceptedLists=listRequests;
+    userAgent='ForeignBrowser/2';
+    await until(async()=>await state()==='disconnected');
+    assert.equal(listRequests,acceptedLists);
+  }finally{
+    if(agent)await agent.close();
+    await new Promise(resolve=>server.close(resolve));
+  }
+});
 
 test('real APIs paginate, synchronize all-read, survive restart, and retain rows after corrupt records',async()=>{
   const agent=await fixtureAgent();
@@ -39,6 +74,7 @@ test('backup restore is additive, protects conflicting files and is retryable wi
     await fs.writeFile(path.join(target.data,'media','1.png'),'existing-conflicting-media');
     const before=await fs.readFile(path.join(target.data,'messages.jsonl'),'utf8');
     const invalid=await target.post('/api/restore',backup.subarray(0,backup.length-6),true);assert.equal(invalid.status,400);assert.equal(await fs.readFile(path.join(target.data,'messages.jsonl'),'utf8'),before);
+    let importedLog;
     for(let attempt=0;attempt<2;attempt++){
       const response=await target.post('/api/restore',backup,true);assert.equal(response.status,200,await response.text());
       const stats=await(await fetch(target.origin+'/api/stats')).json();assert.equal(stats.messages,4);assert.equal(stats.recalls,3);assert.equal(stats.unread,0);
@@ -46,6 +82,9 @@ test('backup restore is additive, protects conflicting files and is retryable wi
       assert.equal((await fs.readdir(path.join(target.data,'media'))).length,3);
       const originals=await(await fetch(target.origin+'/api/recalled')).json();const photo=originals.recalls.flatMap(event=>event.items).find(item=>item.msgId==='1');
       assert.notEqual(photo.media,'media/1.png');assert.equal((await fetch(target.origin+'/'+photo.media)).status,200);
+      const messageLog=await fs.readFile(path.join(target.data,'messages.jsonl'),'utf8');
+      if(attempt===0)importedLog=messageLog;
+      else assert.equal(messageLog,importedLog,'repeating a restore must not append unchanged messages');
     }
     await target.stop();await target.start();const stats=await(await fetch(target.origin+'/api/stats')).json();assert.equal(stats.recalls,3);assert.equal(stats.unread,0);
     await assert.rejects(fs.stat(path.join(target.data,'private.key')));

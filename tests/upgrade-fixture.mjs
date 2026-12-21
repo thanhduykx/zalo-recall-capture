@@ -5,7 +5,7 @@ import net from 'node:net';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 
-export async function fixtureAgent({count=250}={}){
+export async function fixtureAgent({count=250,cdpPort=1}={}){
   const directory=await fs.mkdtemp(path.join(os.tmpdir(),'zcap-upgrade-test-'));
   const repository=new URL('../',import.meta.url);
   for(const entry of await fs.readdir(repository))if(/\.mjs$/.test(entry)||['hook.js','viewer.html'].includes(entry))await fs.copyFile(new URL(entry,repository),path.join(directory,entry));
@@ -24,7 +24,7 @@ export async function fixtureAgent({count=250}={}){
   const origin='http://127.0.0.1:'+port;
   let child;
   async function start(){
-    child=spawn(process.execPath,['capture-agent.mjs'],{cwd:directory,windowsHide:true,stdio:'ignore',env:{...process.env,APPDATA:directory,ZCAP_TRANSPORT:'tcp',ZCAP_CDP_PORT:'1',ZCAP_VIEWER_PORT:String(port)}});
+    child=spawn(process.execPath,['capture-agent.mjs'],{cwd:directory,windowsHide:true,stdio:'ignore',env:{...process.env,APPDATA:directory,ZCAP_TRANSPORT:'tcp',ZCAP_CDP_PORT:String(cdpPort),ZCAP_VIEWER_PORT:String(port)}});
     for(let attempt=0;attempt<100;attempt++){
       try{if((await fetch(origin+'/api/stats',{signal:AbortSignal.timeout(500)})).ok)return;}catch{}
       if(child.exitCode!==null)throw new Error('Fixture agent exited');await new Promise(resolve=>setTimeout(resolve,30));
