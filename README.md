@@ -90,3 +90,11 @@ npm run audit:history
 Bản EXE thông thường dùng kết nối cục bộ qua pipe, không tự cài proxy hoặc chứng chỉ CA. Chế độ MITM là công cụ nâng cao riêng, cần Python và thao tác chọn rõ ràng; xem tài liệu kỹ thuật trước khi sử dụng.
 
 Tác giả: **Dương Thành Thanh Duy · [thanhduykx](https://github.com/thanhduykx)**. Dự án độc lập, không thuộc Zalo.
+
+
+<!-- thanhduykx-authorship -->
+## Authorship & Copyright
+
+**Thanh Duy-Steve Author** · [@thanhduykx](https://github.com/thanhduykx)
+
+Attribution and copyright information for original contributions is available in [AUTHORSHIP.md](AUTHORSHIP.md).
