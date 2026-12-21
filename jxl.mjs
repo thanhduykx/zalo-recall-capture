@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 import {Worker} from 'node:worker_threads';
 
 let worker = null, nextId = 0, busy = false;

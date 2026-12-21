@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 // Runs separately so capture can restart after a checked fast-forward update.
 import fs from 'node:fs/promises';
 import path from 'node:path';

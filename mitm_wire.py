@@ -1,3 +1,4 @@
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 """Bounded, passive decoder for observed Zalo WebSocket envelopes."""
 import base64
 import json

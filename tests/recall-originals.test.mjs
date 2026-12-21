@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { resolveRecallOriginal, unseenRecallIds, mergeCapturedOriginal } from '../recall-originals.mjs';

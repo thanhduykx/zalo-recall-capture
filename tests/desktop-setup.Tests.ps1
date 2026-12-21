@@ -1,3 +1,4 @@
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 $ErrorActionPreference = 'Stop'
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'desktop-setup.ps1')
 $fixtureRoot = Join-Path ([IO.Path]::GetTempPath()) ('zcap-setup-' + [guid]::NewGuid().ToString('N'))

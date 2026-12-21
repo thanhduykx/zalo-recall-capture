@@ -1,3 +1,4 @@
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 """Create/read this project's CA. Never modifies an OS trust store."""
 import argparse
 import base64

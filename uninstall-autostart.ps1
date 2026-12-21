@@ -1,3 +1,4 @@
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 # uninstall-autostart.ps1 - remove the logon task and stop the running agent.
 $ErrorActionPreference = "SilentlyContinue"
 Unregister-ScheduledTask -TaskName "ZaloRecallCapture" -Confirm:$false

@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 /*
  * capture-agent.mjs — connects to a locally-running Zalo (Electron) over the
  * Chrome DevTools Protocol, injects hook.js into every renderer page, receives

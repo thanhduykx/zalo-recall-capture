@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 // Join by exact message ID; a placeholder or absent record is never an original.
 export function resolveRecallOriginal(snapshot, archive, usable, cliIndex = new Map()) {
   if (!snapshot.missing && usable(snapshot)) return snapshot;

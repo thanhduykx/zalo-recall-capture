@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 /*
  * hook.js (v12 — Full Zalo Protocol, Version-Agnostic, Media/Sticker-Aware & Flow-Aware)
  * Injected into Zalo's renderer main world via CDP.

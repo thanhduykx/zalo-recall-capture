@@ -1,3 +1,4 @@
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 # Shared startup checks for interactive and scheduled launchers (PowerShell 5.1).
 function Start-ZaloCdp {
   param(

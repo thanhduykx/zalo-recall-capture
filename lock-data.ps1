@@ -1,3 +1,4 @@
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 # lock-data.ps1 - restrict the data/ folder (plaintext captured messages + media)
 # so only the current Windows user (and SYSTEM) can read it. Protects against other
 # local accounts. NOTE: this is access control, not at-rest encryption against disk theft

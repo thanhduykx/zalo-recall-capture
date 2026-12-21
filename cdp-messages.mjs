@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 // Passive application-frame observer through the already authorized CDP session.
 import {createDecipheriv} from 'node:crypto';
 import {gunzipSync,inflateSync,inflateRawSync} from 'node:zlib';

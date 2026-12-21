@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 

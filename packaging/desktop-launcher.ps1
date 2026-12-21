@@ -1,4 +1,5 @@
-﻿$ErrorActionPreference = 'Stop'
+﻿# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
+$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $env:PATH = (Join-Path $here 'runtime') + ';' + $env:PATH

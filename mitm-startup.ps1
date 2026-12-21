@@ -1,3 +1,4 @@
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 # Read-only prerequisites shared by the launcher and its portability tests.
 function Resolve-ZcapMitmZalo {
   param([string]$ZaloExe, [string]$InstallRoot = (Join-Path $env:LOCALAPPDATA 'Programs/Zalo'))

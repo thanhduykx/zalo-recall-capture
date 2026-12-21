@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 // Read the active account's session through the existing local CDP connection.
 // Inspect the webpack closure without changing factories or executing modules.
 // Session material never goes through capture records, logs, HTTP, or disk.

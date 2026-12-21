@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 import { parseArchiveBytes, MAX_ARCHIVE_BYTES } from './parser.mjs'
 import { createMessageQuery, highlightRanges, searchTerms } from './query.mjs'
 import { sampleMessages } from './sample.mjs'

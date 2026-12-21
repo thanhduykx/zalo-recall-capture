@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 import fs from 'node:fs';
 export function boundedInteger(value, fallback, maximum) {
   if (value == null || value === '') return fallback;

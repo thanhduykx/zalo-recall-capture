@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 /*
  * jxl.mjs — decode Zalo's JPEG-XL (.jxl) cache images to PNG (optionally a thumbnail),
  * using @jsquash wasm codecs. Results are cached on disk keyed by path+mtime+width.

@@ -1,3 +1,4 @@
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 # autostart.ps1 - non-interactive launcher used by the Scheduled Task at logon.
 # Relaunches Zalo with CDP and starts the capture agent hidden (no browser, no console).
 #

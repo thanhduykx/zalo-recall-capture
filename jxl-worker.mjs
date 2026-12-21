@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 import {parentPort} from 'node:worker_threads';
 import {jxlToPng} from './jxl-codec.mjs';
 parentPort.on('message',async({id,absPath,cacheDir,maxW})=>{

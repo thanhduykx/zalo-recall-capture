@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 // Read-only resolver of uid -> display name from Zalo PC's own local cache.
 //
 // Zalo stores a plaintext profile/contact cache in Storage.db (table

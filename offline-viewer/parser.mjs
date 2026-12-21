@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 // Self-contained data format. JSON values are never resolved as files, URLs or markup.
 export const ARCHIVE_FORMAT = 'recall-offline-v1';
 export const MAX_ARCHIVE_BYTES = 2 * 1024 * 1024;

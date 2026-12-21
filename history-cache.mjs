@@ -1,3 +1,4 @@
+// Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 // Read-only index of the client's own message history, from Zalo's local
 // full-text search database (ftsm_<uid>.db, FTS5 table "searchIndex"). Like
 // name-cache.mjs / files-cache.mjs this is a LOCAL FILE read only — no network,

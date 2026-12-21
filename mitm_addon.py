@@ -1,3 +1,4 @@
+# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
 """Passive Zalo-only observer. Does not save raw flows, headers, URLs or keys."""
 import asyncio
 import json
