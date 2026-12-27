@@ -14,11 +14,21 @@ internal static class Launcher {
     [STAThread]
     private static int Main(string[] args) {
         bool test = args.Length == 2 && args[0] == "--self-test";
-        if (args.Length != 0 && !test) return 2;
-        string destination = test ? Path.GetFullPath(args[1]) : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "ZaloRecall", "1.5.0-desktop.1");
+#if ADVANCED
+        bool background = args.Length == 1 && args[0] == "--install-background";
+        const string installDirectory = "1.5.0-advanced.1";
+#elif OFFICIAL_ONLY
+        bool background = args.Length == 1 && args[0] == "--install-background";
+        const string installDirectory = "1.5.0-official.2";
+#else
+        bool background = false;
+        const string installDirectory = "1.5.0-desktop.1";
+#endif
+        if (args.Length != 0 && !test && !background) return 2;
+        string destination = test ? Path.GetFullPath(args[1]) : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "ZaloRecall", installDirectory);
         Form progress = null;
         try {
-            if (!test) {
+            if (!test && !background) {
                 Application.EnableVisualStyles();
                 progress = new Form { Text = "Zalo Recall", Width = 420, Height = 125, StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedDialog, ControlBox = false };
                 progress.Controls.Add(new Label { Text = "Đang chuẩn bị Zalo Recall, vui lòng chờ...", AutoSize = true, Left = 24, Top = 28 });
@@ -63,11 +73,20 @@ internal static class Launcher {
             string currentLauncher = Assembly.GetExecutingAssembly().Location;
             if (!String.Equals(currentLauncher, installedLauncher, StringComparison.OrdinalIgnoreCase)) File.Copy(currentLauncher, installedLauncher, true);
             var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File \"" + Path.Combine(destination, "desktop-launcher.ps1") + "\"") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = destination };
-            Process.Start(start);
+#if OFFICIAL_ONLY || ADVANCED
+            start.EnvironmentVariables.Remove("PSModulePath");
+#endif
+            if (background) start.Arguments += " -NoWindow";
+            using (var child = Process.Start(start)) {
+                if (background) {
+                    if (!child.WaitForExit(45000)) return 1;
+                    return child.ExitCode;
+                }
+            }
             return 0;
         } catch (Exception error) {
             if (test) { File.WriteAllText(destination + ".error.txt", error.ToString()); }
-            else MessageBox.Show(error.Message, "Zalo Recall — Không thể khởi động", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            else if (!background) MessageBox.Show(error.Message, "Zalo Recall — Không thể khởi động", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         } finally { if (progress != null) progress.Dispose(); }
     }

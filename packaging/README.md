@@ -28,6 +28,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build.ps1 -NodeVer
 
 Thay `v24.X.Y` bằng phiên bản thực tế có trên máy chủ chính thức. Dependency production cài bằng `npm ci --omit=dev --ignore-scripts` và phải vượt qua `npm audit`. Script không tải hoặc đóng gói Zalo.
 
+### Biến thể phát hành
+
+```powershell
+# Bản official-only: chỉ dò Zalo PC chính thức, không kèm mã capture/MITM.
+powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build.ps1 -OfficialOnly
+# Bản advanced: như official-only nhưng gói kèm Python nhúng + mitmproxy để bật MITM trong app.
+powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build.ps1 -Advanced
+```
+
+`-OfficialOnly` và `-Advanced` loại trừ nhau; EXE có hậu tố `-Official`/`-Advanced`, mỗi bản cài vào thư mục riêng (`1.5.0-official.2`, `1.5.0-advanced.1`) để không đụng nhau. Bản `-Advanced` tải CPython nhúng (đối chiếu SHA256 như Node), bật site-packages, bootstrap pip rồi cài đúng pin `mitmproxy==12.3.1`/`pyasn1==0.6.5` vào `runtime-mitm/`. Để build offline hoàn toàn, tải sẵn wheel và truyền `-MitmproxyWheelDirectory`; cố định bản Python bằng `-PythonEmbedVersion`/`-PythonEmbedSha256`. `release.json` ghi `distribution` là `desktop`/`official`/`advanced`.
+
 ## Xác minh
 
 `verify.ps1` chạy chính EXE bằng `--self-test` trong thư mục thử có khoảng trắng và tiếng Việt, so SHA-256 từng tệp giải nén, kiểm tra không có dữ liệu/khóa/log riêng, parse launcher PowerShell và chạy các bộ kiểm thử API, sao lưu, HTTP, giải mã ảnh, lịch sử và runtime copy bằng Node đã nhúng.

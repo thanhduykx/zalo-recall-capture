@@ -106,6 +106,19 @@ Remove-Item -LiteralPath "Cert:\CurrentUser\Root\$($ownCA.Thumbprint)"
 
 Không xóa hàng loạt chứng chỉ theo tên. Không chép `.venv-mitm`, CA/private key hoặc `data/` sang máy khác.
 
+### 6.1. Bản Advanced: bật/tắt MITM trong app
+
+Bản `-Advanced` (build bằng `packaging/build.ps1 -Advanced`) biến đường thủ công ở trên thành nút bấm trong app, cho máy mà Zalo PC chặn debug (`reason=official-debugging-blocked`). Khác biệt so với `start-mitm.ps1`:
+
+- Gói kèm Python nhúng + `mitmproxy==12.3.1`, `pyasn1==0.6.5` trong `runtime-mitm/` (xem `requirements-mitm.txt`); không cần người dùng cài Python. Mã giải mã Python (`mitm_addon.py`, `mitm_wire.py`, `mitm_ca.py`) giữ nguyên để rủi ro thấp nhất.
+- Agent (`capture-agent.mjs`) chỉ ở bản Advanced mở hai endpoint loopback, đều kiểm Host/Origin (qua `protectLocalHandler`) và `x-zcap-update-token` như các endpoint đặc quyền khác, chỉ chạy trên Windows:
+  - `POST /api/mitm/enable`: khởi chạy proxy bằng `MitmTransport` (Python nhúng), sinh CA qua `mitm_ca.py`, rồi `mitm-control.ps1 -Action Enable` tin cậy CA vào `CurrentUser\Root` (theo file), xác minh chữ ký `Zalo.exe` (VNG GROUP JSC), dừng và mở lại đúng Zalo đó kèm `--proxy-server=http://127.0.0.1:<port>`.
+  - `POST /api/mitm/disable`: `mitm-control.ps1 -Action Disable` dừng Zalo, gỡ CA **đúng theo thumbprint** (đường dẫn `Cert:\CurrentUser\Root\<thumbprint>`, không bao giờ theo tên `mitmproxy`), mở lại Zalo không proxy, rồi dừng proxy.
+- Viewer chỉ gọi `enable` sau khi người dùng đọc và đồng ý hộp xác nhận (nêu rõ việc cài CA, chặn TLS, khởi động lại Zalo). Không bao giờ tự bật ngầm.
+- Vòng đời bền thay cho mô hình Ctrl+C: trạng thái (thumbprint, cổng proxy, `zaloExe`, `addedCert`) lưu ở `data/mitm/advanced-state.json`; `SIGINT`/`SIGTERM` chạy dọn dẹp đầy đủ; và nếu tiến trình chết cứng, lần khởi động sau phát hiện trạng thái còn sót (proxy cũ đã chết) sẽ gỡ CA theo thumbprint và mở lại Zalo sạch — không để CA sót hay Zalo kẹt trỏ vào proxy chết. Enable thất bại cũng tự rollback như vậy.
+
+Kiểm thử: `npm test` bao gồm `tests/advanced-mitm.test.mjs` (gating endpoint theo marker/Origin/token). Kiểm thử gỡ CA đúng thumbprint (không theo tên) chạm `CurrentUser\Root` nên là opt-in: `$env:ZCAP_CERT_TEST='1'; npm run test:mitm-control`.
+
 MITM đã quan sát được HTTPS/WebSocket và tin mới trên 26.11.20.3672 trong kiểm tra trước đây; chưa xác nhận đầy đủ gửi → lưu → thu hồi theo đúng ID trên đường này. Proxy sẵn sàng/HTTPS tăng không chứng minh đã đọc được tin; E2EE lớp ứng dụng có thể vẫn không giải mã được. MITM không có overlay renderer hoặc cơ chế tự lấy lịch sử qua CDP.
 
 ## 7. Kiểm thử

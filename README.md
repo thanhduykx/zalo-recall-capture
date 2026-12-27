@@ -28,7 +28,8 @@ Bản sao Zalo được tạo riêng trên chính máy người dùng; bộ tả
 - **Tệp đã chia sẻ:** xem chỉ mục tệp còn trong dữ liệu Zalo trên máy.
 - **Lịch sử tin nhắn:** mở tab là tự đọc phiên đăng nhập Zalo và chỉ mục tìm kiếm cục bộ; không cần dán khóa. Khóa tự lấy chỉ dùng trong bộ nhớ, không trả về dashboard hoặc ghi xuống đĩa. Chưa đăng nhập thì tự chờ và thử lại.
 - **Hoạt động:** xem phản ứng, sự kiện nhóm và chẩn đoán kết nối đã ghi nhận.
-- **Dung lượng & sao lưu:** xuất/nhập `.zcap.gz`, giới hạn cache ảnh chuyển đổi và dọn cache mà không xóa kho tin đã lưu.
+- Trong **Cài đặt → Khởi động**, bật **Tự chạy khi đăng nhập Windows** để Recall chạy nền. Tùy chọn cần cấu hình Desktop trỏ tới bản Zalo PC chính thức có hỗ trợ kết nối.
+- **Cài đặt → Dung lượng & sao lưu:** xuất/nhập `.zcap.gz`, giới hạn cache ảnh chuyển đổi và dọn cache mà không xóa kho tin đã lưu.
 - Giao diện sáng/tối, giờ Việt Nam, nhớ bộ lọc và trạng thái đọc giữa các cửa sổ dùng chung kho.
 
 Lịch sử lấy từ chỉ mục tìm kiếm nên nội dung có thể đã được chuẩn hóa, không phải bản gốc đầy đủ. Tìm kiếm lịch sử hiện tải tối đa 500 tin cho mỗi từ khóa; kho tin đã ghi nhận dùng phân trang riêng.
@@ -49,10 +50,10 @@ Dashboard chỉ lắng nghe loopback, có kiểm tra Host/Origin và token cho t
 
 Để chuyển từ bản cũ, kể cả bản chạy mã nguồn:
 
-1. Vào **Dung lượng & sao lưu → Tải bản sao lưu**.
+1. Vào **Cài đặt → Dung lượng & sao lưu → Tải bản sao lưu**.
 2. Dừng bản cũ bằng `stop.ps1` trong thư mục của bản đó, rồi đóng biểu tượng khay nếu còn.
 3. Mở EXE mới và hoàn tất thiết lập trên máy.
-4. Vào **Dung lượng & sao lưu**, chọn `.zcap.gz` rồi bấm **Nhập bản sao lưu đã chọn**.
+4. Vào **Cài đặt → Dung lượng & sao lưu**, chọn `.zcap.gz` rồi bấm **Nhập bản sao lưu đã chọn**.
 
 Nhập sao lưu là bổ sung, giữ bản ghi có sẵn và không nhân đôi tệp/bản thu hồi đã nhập. Không tự chuyển cấu hình kết nối, profile, khóa hoặc bản sao Zalo giữa các máy.
 
@@ -88,6 +89,8 @@ npm run audit:history
 [Cách kết nối khi chạy từ mã nguồn](docs/technical-reference.md) · [Build và xác minh EXE](packaging/README.md).
 
 Bản EXE thông thường dùng kết nối cục bộ qua pipe, không tự cài proxy hoặc chứng chỉ CA. Chế độ MITM là công cụ nâng cao riêng, cần Python và thao tác chọn rõ ràng; xem tài liệu kỹ thuật trước khi sử dụng.
+
+Bản **Advanced** (`ZaloRecall-<ver>-Windows-x64-Advanced.exe`) dành cho máy mà Zalo PC chính thức chặn debug nên báo "Zalo PC từ chối kết nối". Bản này gói sẵn Python + mitmproxy, nên khi gặp thông báo đó sẽ hiện nút **Thử kết nối nâng cao** ngay trong app. Bấm nút sẽ mở hộp xác nhận nêu rõ: cài một chứng chỉ (CA) của công cụ vào kho tin cậy Windows của tài khoản bạn (CurrentUser\Root), chặn và giải mã lưu lượng TLS của Zalo qua proxy cục bộ, và khởi động lại Zalo PC. Chỉ khi bạn đồng ý mới bật. Nút **Tắt kết nối nâng cao** (hoặc đóng app) gỡ đúng chứng chỉ theo thumbprint và mở lại Zalo bình thường. Bản Advanced cài vào thư mục riêng, không đụng bản thường hay bản official đã cài.
 
 Tác giả: **Dương Thành Thanh Duy · [thanhduykx](https://github.com/thanhduykx)**. Dự án độc lập, không thuộc Zalo.
 
