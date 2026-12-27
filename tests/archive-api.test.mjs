@@ -113,6 +113,17 @@ test('real archive API retains recalled files after reload and filters group med
       if(cycle===0){
         await fs.writeFile(path.join(directory,'release.json'),JSON.stringify({version:'1.5.0'}));
         const updateStatus=await(await fetch(origin+'/api/update/status')).json();
+        const startupUrl = origin + '/api/settings/startup';
+        const postStartup = (requestOrigin, token, body) => fetch(startupUrl, {
+          method: 'POST', body,
+          headers: {Origin: requestOrigin, 'Content-Type': 'application/json', 'X-Zcap-Update-Token': token},
+        });
+        assert.equal((await postStartup('https://example.com', updateStatus.token, '{}')).status, 403);
+        assert.equal((await postStartup(origin, 'invalid', '{}')).status, 403);
+        if (process.platform === 'win32') {
+          assert.equal((await postStartup(origin, updateStatus.token, '{"enabled":"false"}')).status, 400);
+          assert.equal((await postStartup(origin, updateStatus.token, 'x'.repeat(257))).status, 413);
+        }
         const headers={'content-type':'application/json','x-zcap-update-token':updateStatus.token,origin};
         const update=await fetch(origin+'/api/update/check',{method:'POST',headers,body:'{}'});
         assert.equal(update.status,200,'EXE update works without Git or Desktop configuration');

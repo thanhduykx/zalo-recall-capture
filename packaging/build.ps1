@@ -1,5 +1,5 @@
 ﻿# Copyright (c) Thanh Duy-Steve Author (@thanhduykx) - original contributions. https://github.com/thanhduykx
-param([string]$OutputDirectory = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist'), [string]$RuntimeArchive, [string]$NodeVersion)
+param([string]$OutputDirectory = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist'), [string]$RuntimeArchive, [string]$NodeVersion, [switch]$OfficialOnly)
 $ErrorActionPreference = 'Stop'
 $repository = Split-Path -Parent $PSScriptRoot
 $package = Get-Content -LiteralPath (Join-Path $repository 'package.json') -Raw | ConvertFrom-Json
@@ -14,7 +14,15 @@ try {
     & node publication-audit.mjs
     if ($LASTEXITCODE -ne 0) { throw 'Publication audit failed.' }
     # Copy an explicit source allowlist; never copy data, profiles, environment or Git.
-    $tracked = & git ls-files
+    $tracked = if ($OfficialOnly) {
+        @(
+            'app-update.mjs','archive-backup.mjs','archive-query.mjs','archive-storage.mjs',
+            'capture-agent.mjs','cdp-pipe.mjs','desktop-setup.ps1','desktop-startup.ps1',
+            'jxl.mjs','jxl-codec.mjs','jxl-worker.mjs','local-http.mjs','media-download.mjs',
+            'message-media.mjs','message-time.mjs','open-app.ps1','recall-originals.mjs',
+            'tray.ps1','viewer.html','assets/recall-tray.ico','assets/recall-icon.png'
+        )
+    } else { & git ls-files }
     foreach ($name in $tracked) {
         if ($name -match '^[^/]+\.(mjs|ps1|py)$' -or $name -in @('hook.js','viewer.html','README.md','CHANGELOG.md','requirements-mitm.txt','assets/recall-tray.ico','assets/recall-icon.png','assets/dashboard-compact.png') -or $name -match '^docs/.*\.md$') {
             $target = Join-Path $payload $name
@@ -24,8 +32,13 @@ try {
     }
     Copy-Item -LiteralPath (Join-Path $repository 'package.json') -Destination $payload
     Copy-Item -LiteralPath (Join-Path $repository 'package-lock.json') -Destination $payload
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'desktop-launcher.ps1') -Destination $payload
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'HUONG-DAN.txt') -Destination $payload
+    $launcherSource = if ($OfficialOnly) { 'official-launcher.ps1' } else { 'desktop-launcher.ps1' }
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $launcherSource) -Destination (Join-Path $payload 'desktop-launcher.ps1')
+    if ($OfficialOnly) {
+        Set-Content -LiteralPath (Join-Path $payload 'official-only') -Value '1' -Encoding ASCII
+    } else {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'HUONG-DAN.txt') -Destination $payload
+    }
     Push-Location $payload
     try {
         & npm.cmd ci --omit=dev --ignore-scripts --no-fund
@@ -70,11 +83,20 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archivePath = Join-Path $buildRoot 'payload.zip'
     [IO.Compression.ZipFile]::CreateFromDirectory($payload, $archivePath, [IO.Compression.CompressionLevel]::Optimal, $false)
-    $exe = Join-Path $OutputDirectory "ZaloRecall-$applicationVersion-Windows-x64.exe"
+    $suffix = if ($OfficialOnly) { '-Official' } else { '' }
+    $exe = Join-Path $OutputDirectory "ZaloRecall-$applicationVersion-Windows-x64$suffix.exe"
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-    & $compiler /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ "/out:$exe" "/win32icon:$(Join-Path $payload 'assets\recall-tray.ico')" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/resource:$archivePath,payload.zip" (Join-Path $PSScriptRoot 'Launcher.cs')
+    $compilerArguments = @(
+        '/nologo','/target:winexe','/platform:x64','/codepage:65001','/optimize+',
+        "/out:$exe","/win32icon:$(Join-Path $payload 'assets\recall-tray.ico')",
+        '/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll',
+        '/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll',
+        "/resource:$archivePath,payload.zip",(Join-Path $PSScriptRoot 'Launcher.cs')
+    )
+    if ($OfficialOnly) { $compilerArguments += '/define:OFFICIAL_ONLY' }
+    & $compiler @compilerArguments
     if ($LASTEXITCODE -ne 0) { throw 'EXE compilation failed.' }
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'HUONG-DAN.txt') -Destination $OutputDirectory
+    if (-not $OfficialOnly) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'HUONG-DAN.txt') -Destination $OutputDirectory }
     $digest = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
     "$digest  $([IO.Path]::GetFileName($exe))" | Set-Content -LiteralPath (Join-Path $OutputDirectory 'SHA256SUMS.txt') -Encoding ASCII
     $reportText = @{exe=$exe; bytes=(Get-Item -LiteralPath $exe).Length; sha256=$digest; buildRoot=$buildRoot; payload=$payload; nodeVersion=$version} | ConvertTo-Json

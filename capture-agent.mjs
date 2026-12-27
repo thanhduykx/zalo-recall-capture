@@ -16,25 +16,26 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
 import { jxlToPng, isJxl } from "./jxl.mjs";
 import { CdpPipe } from './cdp-pipe.mjs';
-import { MitmTransport } from './mitm-transport.mjs';
-import { readZaloProfileCache } from './name-cache.mjs';
-import { readZaloSharedFiles } from './files-cache.mjs';
-import { readZaloMessageHistory, countZaloMessageHistory } from './history-cache.mjs';
-import { readZaloHistorySession } from './history-session.mjs';
 import { resolveRecallOriginal, unseenRecallIds, mergeCapturedOriginal } from './recall-originals.mjs';
 import { mediaCandidates, mediaView, trustedMediaUrl } from './message-media.mjs';
 import { timestampMs, sentTime, recallTimeline, newestFirst } from './message-time.mjs';
 import {protectLocalHandler,boundedInteger,streamLocalFile} from './local-http.mjs';
 import {randomBytes,createHash} from 'node:crypto';
 import {inspectUpdate,readUpdateState,writeUpdateState,launchUpdateWorker,UpdateError} from './app-update.mjs';
-import {CdpMessageObserver} from './cdp-messages.mjs';
 import {readRecords,RecordWriter,atomicJson,listFiles,trimCache} from './archive-storage.mjs';
 import {writeBackup,stageBackup,discardStaging} from './archive-backup.mjs';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
+const officialOnly = fs.existsSync(path.join(__dir, 'official-only'));
+const {readZaloProfileCache} = officialOnly ? {} : await import('./name-cache.mjs');
+const {readZaloSharedFiles} = officialOnly ? {} : await import('./files-cache.mjs');
+const {readZaloMessageHistory, countZaloMessageHistory} = officialOnly ? {} : await import('./history-cache.mjs');
+const {readZaloHistorySession} = officialOnly ? {} : await import('./history-session.mjs');
+const {CdpMessageObserver} = officialOnly ? {} : await import('./cdp-messages.mjs');
 // Port resolution: env var wins, then the port published by start/autostart.ps1, then 9222.
 // Scripts move off 9222 when another app squats it, so the file must be honoured here too.
 function resolveCdpPort() {
@@ -50,8 +51,8 @@ function fs_readPortFile() {
   return fs.readFileSync(path.join(__dir, "data", "cdp-port.txt"), "utf8").trim();
 }
 const CDP_PORT = resolveCdpPort();
-const TRANSPORT = process.env.ZCAP_TRANSPORT || 'tcp';
-if (!['tcp', 'pipe', 'mitm'].includes(TRANSPORT)) throw new Error('Invalid ZCAP_TRANSPORT');
+const TRANSPORT = officialOnly ? 'official' : (process.env.ZCAP_TRANSPORT || 'tcp');
+if (!officialOnly && !['tcp', 'pipe', 'mitm'].includes(TRANSPORT)) throw new Error('Invalid ZCAP_TRANSPORT');
 const connection = { transport: TRANSPORT, state: 'connecting', capturedThisRun: 0, hookInstalled: false };
 if (TRANSPORT === 'mitm' && process.env.ZCAP_MITM_ZALO_VERSION) connection.zaloVersion = process.env.ZCAP_MITM_ZALO_VERSION.slice(0, 64);
 const VIEWER_PORT = Number(process.env.ZCAP_VIEWER_PORT || 9333);
@@ -92,11 +93,11 @@ const REACTIONS_LOG = path.join(DATA_DIR, "reactions.jsonl");
 const CONTROLS_LOG = path.join(DATA_DIR, "controls.jsonl");
 const MEDIA_DIR = path.join(DATA_DIR, "media");
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
-const HOOK_SRC = fs.readFileSync(path.join(__dir, "hook.js"), "utf8");
+const HOOK_SRC = officialOnly ? '' : fs.readFileSync(path.join(__dir, "hook.js"), "utf8");
 const downloadedMedia = new Set();
 
 // ---------- Zalo media cache (existing files on disk; works offline) --------
-const MEDIA_CACHE_ROOT = process.env.APPDATA ? path.join(process.env.APPDATA, "ZaloData", "media") : "";
+const MEDIA_CACHE_ROOT = !officialOnly && process.env.APPDATA ? path.join(process.env.APPDATA, "ZaloData", "media") : "";
 const PNG_CACHE = path.join(DATA_DIR, "_pngcache");
 fs.mkdirSync(PNG_CACHE, { recursive: true });
 const IMG_EXT = new Set([".jxl", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"]);
@@ -916,6 +917,61 @@ function isAuthorizedInlineMediaRequest(request) {
   return !!match&&match[1]===inlineMediaToken&&IMG_EXT.has(path.extname(match[2]).toLowerCase());
 }
 async function fingerprint(filename){const hash=createHash('sha256');for await(const chunk of fs.createReadStream(filename))hash.update(chunk);return hash.digest('hex');}
+const executeStartupScript = promisify(execFile);
+const startupPath = '/api/settings/startup';
+const startupErrors = {
+  DESKTOP_SETUP_REQUIRED: 'Cần thiết lập bản Desktop trước khi bật chạy cùng Windows.',
+  OFFICIAL_ZALO_REQUIRED: 'Cần chọn bản Zalo PC chính thức đã cài đặt để bật tùy chọn này.',
+  LEGACY_TASK_CONFLICT: 'Hãy tắt tác vụ ZaloRecallCapture cũ trong Task Scheduler trước khi bật tùy chọn này.',
+  SHORTCUT_CONFLICT: 'Startup đang có shortcut của bản Zalo Recall khác.',
+  STARTUP_ERROR: 'Không cập nhật được shortcut Startup. Hãy kiểm tra quyền truy cập Windows.',
+};
+let savingStartup = false;
+async function startupRequest(req, res) {
+  const json = (status, payload) => {
+    res.writeHead(status, {'content-type': 'application/json; charset=utf-8'});
+    res.end(JSON.stringify(payload));
+  };
+  const writing = req.method === 'POST';
+  if (writing && req.headers['x-zcap-update-token'] !== updateToken) {
+    return json(403, {error: 'Yêu cầu không hợp lệ.'});
+  }
+  if (process.platform !== 'win32') {
+    return json(writing ? 409 : 200, {
+      supported: false,
+      error: 'Tùy chọn này chỉ có trên Windows.',
+    });
+  }
+  if (savingStartup) return json(409, {error: 'Đang lưu cài đặt. Hãy thử lại.'});
+  if (writing) savingStartup = true;
+  try {
+    let action = 'Status';
+    if (writing) {
+      let body = '';
+      for await (const chunk of req) {
+        body += chunk;
+        if (body.length > 256) return json(413, {error: 'Cài đặt vượt quá kích thước cho phép.'});
+      }
+      let input;
+      try { input = JSON.parse(body); }
+      catch { return json(400, {error: 'Cài đặt không hợp lệ.'}); }
+      if (typeof input?.enabled !== 'boolean') return json(400, {error: 'Cài đặt không hợp lệ.'});
+      action = input.enabled ? 'Enable' : 'Disable';
+    }
+    const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const {stdout} = await executeStartupScript(powershell, [
+      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
+      path.join(__dir, 'desktop-startup.ps1'), '-Action', action,
+    ], {cwd: __dir, windowsHide: true, timeout: 30000, maxBuffer: 16384});
+    const settings = JSON.parse(stdout);
+    if (settings.error) return json(409, {error: startupErrors[settings.error] ?? startupErrors.STARTUP_ERROR});
+    return json(200, {supported: true, ...settings});
+  } catch {
+    return json(500, {error: startupErrors.STARTUP_ERROR});
+  } finally {
+    if (writing) savingStartup = false;
+  }
+}
 let maintenanceOperation=false;
 async function managementRequest(req,res) {
   const pathname=new URL(req.url,'http://x').pathname;
@@ -1017,6 +1073,7 @@ async function managementRequest(req,res) {
       if(input.mode!=='all' && input.mode!=='limit')throw new Error('Chọn cách dọn cache hợp lệ.');
       json(200,await trimCache(PNG_CACHE,input.mode==='all'?0:storageSettings.cacheLimitMiB*1024**2));
     } else if(pathname==='/api/history/key'){
+      if (officialOnly) { json(404, {error: 'Bản này chỉ đọc kho đã lưu.'}); return true; }
       // Save/clear the user's own session key (dkey) for the local message-history
       // tab. Localhost agent + token-protected; the key is written only to the
       // gitignored data/history-key.txt and applied in-process. Never logged or echoed.
@@ -1040,6 +1097,7 @@ async function managementRequest(req,res) {
 }
 let updateOperation=false;
 const server = http.createServer(protectLocalHandler(async (req, res) => {
+  if (req.url === startupPath) return startupRequest(req, res);
   if(await managementRequest(req,res))return;
   const requestUrl=new URL(req.url,'http://x');
   if(['/api/recalled','/api/search','/api/media-cache'].includes(requestUrl.pathname) && requestUrl.searchParams.has('snapshot') && requestUrl.searchParams.get('snapshot')!==instanceId+':'+revision){res.writeHead(409,{'content-type':'application/json'});res.end(JSON.stringify({error:'Kho vừa thay đổi. Hãy tải lại trang dữ liệu.'}));return;}
@@ -1059,7 +1117,7 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
         if(requestUrl.pathname==='/api/update/apply')throw new UpdateError('Bản EXE được cập nhật qua trang phát hành trên GitHub.');
         const release=JSON.parse(fs.readFileSync(path.join(__dir,'release.json'),'utf8').replace(/^\uFEFF/,''));
         res.writeHead(200,{'content-type':'application/json'});
-        res.end(JSON.stringify({distribution:'exe',current:release.version}));return;
+        res.end(JSON.stringify({distribution:officialOnly?'official-exe':'exe',current:release.version}));return;
       }
       const existing=await readUpdateState(__dir);
       if(['installing','restarting'].includes(existing.phase)&&Date.now()-existing.at<600000)throw new UpdateError('Đang cập nhật, vui lòng đợi.');
@@ -1179,7 +1237,7 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     // Read-only index of shared files from Zalo's local transfer cache.
     const u = new URL(req.url, "http://x");
     const limit = boundedInteger(u.searchParams.get("limit"), 1000, 10000) || 1000;
-    let items = readZaloSharedFiles(log, limit);
+    let items = officialOnly ? [] : readZaloSharedFiles(log, limit);
     const messagesByUrl = new Map();
     for (const message of messages.values()) {
       for (const media of mediaCandidates(message)) {
@@ -1203,6 +1261,11 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ total: items.length, items }));
   } else if (req.url.startsWith("/api/history")) {
+    if (officialOnly) {
+      res.writeHead(200, {'content-type':'application/json; charset=utf-8'});
+      res.end(JSON.stringify({available:false, reason:'official-only', total:0, items:[]}));
+      return;
+    }
     // Read-only message history from Zalo's local full-text search database.
     // Resolve afresh on each read so login/account changes never reuse a key.
     const u = new URL(req.url, "http://x");
@@ -1298,7 +1361,7 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
   } else {
     res.writeHead(404); res.end("not found");
   }
-},{postPaths:['/api/update/check','/api/update/apply','/api/restore','/api/read','/api/media/retry','/api/storage/retry','/api/storage/settings','/api/storage/clean','/api/history/key'],postTypes:{'/api/restore':'application/octet-stream'},allowCrossSiteGet:isAuthorizedInlineMediaRequest}));
+},{postPaths:[startupPath,'/api/update/check','/api/update/apply','/api/restore','/api/read','/api/media/retry','/api/storage/retry','/api/storage/settings','/api/storage/clean','/api/history/key'],postTypes:{'/api/restore':'application/octet-stream'},allowCrossSiteGet:isAuthorizedInlineMediaRequest}));
 
 const VIEWER_HTML = fs.readFileSync(path.join(__dir, "viewer.html"), "utf8");
 
@@ -1314,14 +1377,17 @@ function refreshZaloNames() {
     if (learned) { log(`name-cache: ${learned} profiles from local cache`); changed(); }
   } catch (e) { log('name-cache: refresh failed: ' + (e && e.message)); }
 }
-refreshZaloNames();
-setInterval(refreshZaloNames, 5 * 60 * 1000).unref();
+if (!officialOnly) {
+  refreshZaloNames();
+  setInterval(refreshZaloNames, 5 * 60 * 1000).unref();
+}
 // Start receiving before a potentially slow disk-cache scan; the first socket
 // handshake can otherwise pass while the synchronous index blocks startup.
 setTimeout(()=>buildMediaIndex().catch(()=>log('media cache index unavailable')),10000).unref();
 setInterval(()=>trimCache(PNG_CACHE,storageSettings.cacheLimitMiB*1024**2).catch(()=>{}),60000).unref();
 let mitmTransport = null;
 if (TRANSPORT === 'mitm') {
+  const {MitmTransport} = await import('./mitm-transport.mjs');
   mitmTransport = new MitmTransport({
     repository: __dir, port: Number(process.env.ZCAP_MITM_PORT || 8848), python: process.env.ZCAP_PYTHON || 'python',
     onRecord: handleRecord, onStatus: status => Object.assign(connection, status),
@@ -1331,6 +1397,27 @@ if (TRANSPORT === 'mitm') {
 }
 server.listen(VIEWER_PORT, "127.0.0.1", () => log(`viewer: http://localhost:${VIEWER_PORT}`));
 log(`connecting to Zalo PC via ${TRANSPORT}${TRANSPORT === 'tcp' ? ` on 127.0.0.1:${CDP_PORT}` : ''} …`);
-if (TRANSPORT !== 'mitm') attachLoop();
+if (officialOnly) {
+  const executable = process.env.ZCAP_ZALO_EXE;
+  if (!executable) {
+    Object.assign(connection, {state:'disconnected', reason:'official-zalo-unavailable'});
+  } else {
+    const probe = new CdpPipe(executable, {timeout:8000});
+    try {
+      const version = await probe.start();
+      connection.zaloVersion = version.userAgent.match(/Zalo\/([^ ]+)/)?.[1];
+      Object.assign(connection, {state:'available', reason:'official-probe-only'});
+    } catch (error) {
+      Object.assign(connection, {
+        state:'disconnected',
+        reason: error.message.startsWith('CDP_PIPE_BLOCKED') ? 'official-debugging-blocked' : 'official-probe-failed',
+      });
+    } finally {
+      probe.child?.kill();
+    }
+  }
+} else if (TRANSPORT !== 'mitm') {
+  attachLoop();
+}
 
 for(const signal of ['SIGINT','SIGTERM'])process.on(signal,async()=>{try{await Promise.all(writers.map(writer=>writer.flush()));process.exit(0);}catch{process.exit(1);}});
