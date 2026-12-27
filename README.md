@@ -90,6 +90,8 @@ npm run audit:history
 
 Bản EXE thông thường dùng kết nối cục bộ qua pipe, không tự cài proxy hoặc chứng chỉ CA. Chế độ MITM là công cụ nâng cao riêng, cần Python và thao tác chọn rõ ràng; xem tài liệu kỹ thuật trước khi sử dụng.
 
+Bản **Advanced** (`ZaloRecall-<ver>-Windows-x64-Advanced.exe`) dành cho máy mà Zalo PC chính thức chặn debug nên báo "Zalo PC từ chối kết nối". Bản này gói sẵn Python + mitmproxy, nên khi gặp thông báo đó sẽ hiện nút **Thử kết nối nâng cao** ngay trong app. Bấm nút sẽ mở hộp xác nhận nêu rõ: cài một chứng chỉ (CA) của công cụ vào kho tin cậy Windows của tài khoản bạn (CurrentUser\Root), chặn và giải mã lưu lượng TLS của Zalo qua proxy cục bộ, và khởi động lại Zalo PC. Chỉ khi bạn đồng ý mới bật. Nút **Tắt kết nối nâng cao** (hoặc đóng app) gỡ đúng chứng chỉ theo thumbprint và mở lại Zalo bình thường. Bản Advanced cài vào thư mục riêng, không đụng bản thường hay bản official đã cài.
+
 Tác giả: **Dương Thành Thanh Duy · [thanhduykx](https://github.com/thanhduykx)**. Dự án độc lập, không thuộc Zalo.
 
 
