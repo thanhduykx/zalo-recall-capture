@@ -31,11 +31,16 @@ import {writeBackup,stageBackup,discardStaging} from './archive-backup.mjs';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 const officialOnly = fs.existsSync(path.join(__dir, 'official-only'));
-const {readZaloProfileCache} = officialOnly ? {} : await import('./name-cache.mjs');
-const {readZaloSharedFiles} = officialOnly ? {} : await import('./files-cache.mjs');
-const {readZaloMessageHistory, countZaloMessageHistory} = officialOnly ? {} : await import('./history-cache.mjs');
-const {readZaloHistorySession} = officialOnly ? {} : await import('./history-session.mjs');
-const {CdpMessageObserver} = officialOnly ? {} : await import('./cdp-messages.mjs');
+// The advanced distribution has the same probe-only base as official-only (no
+// TCP/pipe capture modules in the payload) but additionally bundles the Python
+// MITM runtime and exposes the in-app enable/disable endpoints below.
+const advanced = fs.existsSync(path.join(__dir, 'advanced'));
+const probeOnly = officialOnly || advanced;
+const {readZaloProfileCache} = probeOnly ? {} : await import('./name-cache.mjs');
+const {readZaloSharedFiles} = probeOnly ? {} : await import('./files-cache.mjs');
+const {readZaloMessageHistory, countZaloMessageHistory} = probeOnly ? {} : await import('./history-cache.mjs');
+const {readZaloHistorySession} = probeOnly ? {} : await import('./history-session.mjs');
+const {CdpMessageObserver} = probeOnly ? {} : await import('./cdp-messages.mjs');
 // Port resolution: env var wins, then the port published by start/autostart.ps1, then 9222.
 // Scripts move off 9222 when another app squats it, so the file must be honoured here too.
 function resolveCdpPort() {
@@ -51,8 +56,8 @@ function fs_readPortFile() {
   return fs.readFileSync(path.join(__dir, "data", "cdp-port.txt"), "utf8").trim();
 }
 const CDP_PORT = resolveCdpPort();
-const TRANSPORT = officialOnly ? 'official' : (process.env.ZCAP_TRANSPORT || 'tcp');
-if (!officialOnly && !['tcp', 'pipe', 'mitm'].includes(TRANSPORT)) throw new Error('Invalid ZCAP_TRANSPORT');
+const TRANSPORT = probeOnly ? 'official' : (process.env.ZCAP_TRANSPORT || 'tcp');
+if (!probeOnly && !['tcp', 'pipe', 'mitm'].includes(TRANSPORT)) throw new Error('Invalid ZCAP_TRANSPORT');
 const connection = { transport: TRANSPORT, state: 'connecting', capturedThisRun: 0, hookInstalled: false };
 if (TRANSPORT === 'mitm' && process.env.ZCAP_MITM_ZALO_VERSION) connection.zaloVersion = process.env.ZCAP_MITM_ZALO_VERSION.slice(0, 64);
 const VIEWER_PORT = Number(process.env.ZCAP_VIEWER_PORT || 9333);
@@ -93,11 +98,11 @@ const REACTIONS_LOG = path.join(DATA_DIR, "reactions.jsonl");
 const CONTROLS_LOG = path.join(DATA_DIR, "controls.jsonl");
 const MEDIA_DIR = path.join(DATA_DIR, "media");
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
-const HOOK_SRC = officialOnly ? '' : fs.readFileSync(path.join(__dir, "hook.js"), "utf8");
+const HOOK_SRC = probeOnly ? '' : fs.readFileSync(path.join(__dir, "hook.js"), "utf8");
 const downloadedMedia = new Set();
 
 // ---------- Zalo media cache (existing files on disk; works offline) --------
-const MEDIA_CACHE_ROOT = !officialOnly && process.env.APPDATA ? path.join(process.env.APPDATA, "ZaloData", "media") : "";
+const MEDIA_CACHE_ROOT = !probeOnly && process.env.APPDATA ? path.join(process.env.APPDATA, "ZaloData", "media") : "";
 const PNG_CACHE = path.join(DATA_DIR, "_pngcache");
 fs.mkdirSync(PNG_CACHE, { recursive: true });
 const IMG_EXT = new Set([".jxl", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"]);
@@ -1073,7 +1078,7 @@ async function managementRequest(req,res) {
       if(input.mode!=='all' && input.mode!=='limit')throw new Error('Chọn cách dọn cache hợp lệ.');
       json(200,await trimCache(PNG_CACHE,input.mode==='all'?0:storageSettings.cacheLimitMiB*1024**2));
     } else if(pathname==='/api/history/key'){
-      if (officialOnly) { json(404, {error: 'Bản này chỉ đọc kho đã lưu.'}); return true; }
+      if (probeOnly) { json(404, {error: 'Bản này chỉ đọc kho đã lưu.'}); return true; }
       // Save/clear the user's own session key (dkey) for the local message-history
       // tab. Localhost agent + token-protected; the key is written only to the
       // gitignored data/history-key.txt and applied in-process. Never logged or echoed.
@@ -1098,6 +1103,7 @@ async function managementRequest(req,res) {
 let updateOperation=false;
 const server = http.createServer(protectLocalHandler(async (req, res) => {
   if (req.url === startupPath) return startupRequest(req, res);
+  if (advanced && (req.url === '/api/mitm/enable' || req.url === '/api/mitm/disable')) return mitmControlRequest(req, res);
   if(await managementRequest(req,res))return;
   const requestUrl=new URL(req.url,'http://x');
   if(['/api/recalled','/api/search','/api/media-cache'].includes(requestUrl.pathname) && requestUrl.searchParams.has('snapshot') && requestUrl.searchParams.get('snapshot')!==instanceId+':'+revision){res.writeHead(409,{'content-type':'application/json'});res.end(JSON.stringify({error:'Kho vừa thay đổi. Hãy tải lại trang dữ liệu.'}));return;}
@@ -1117,7 +1123,7 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
         if(requestUrl.pathname==='/api/update/apply')throw new UpdateError('Bản EXE được cập nhật qua trang phát hành trên GitHub.');
         const release=JSON.parse(fs.readFileSync(path.join(__dir,'release.json'),'utf8').replace(/^\uFEFF/,''));
         res.writeHead(200,{'content-type':'application/json'});
-        res.end(JSON.stringify({distribution:officialOnly?'official-exe':'exe',current:release.version}));return;
+        res.end(JSON.stringify({distribution:probeOnly?'official-exe':'exe',current:release.version}));return;
       }
       const existing=await readUpdateState(__dir);
       if(['installing','restarting'].includes(existing.phase)&&Date.now()-existing.at<600000)throw new UpdateError('Đang cập nhật, vui lòng đợi.');
@@ -1237,7 +1243,7 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     // Read-only index of shared files from Zalo's local transfer cache.
     const u = new URL(req.url, "http://x");
     const limit = boundedInteger(u.searchParams.get("limit"), 1000, 10000) || 1000;
-    let items = officialOnly ? [] : readZaloSharedFiles(log, limit);
+    let items = probeOnly ? [] : readZaloSharedFiles(log, limit);
     const messagesByUrl = new Map();
     for (const message of messages.values()) {
       for (const media of mediaCandidates(message)) {
@@ -1261,7 +1267,7 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ total: items.length, items }));
   } else if (req.url.startsWith("/api/history")) {
-    if (officialOnly) {
+    if (probeOnly) {
       res.writeHead(200, {'content-type':'application/json; charset=utf-8'});
       res.end(JSON.stringify({available:false, reason:'official-only', total:0, items:[]}));
       return;
@@ -1357,11 +1363,11 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     res.end(JSON.stringify({ total: flows.length, diagnostics: lastDiagnostics, flows: flows.slice(-limit).reverse() }));
   } else if (req.url.startsWith("/api/stats")) {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({revision:instanceId+':'+revision,seenRevision,unread:unreadCount(),storage:{state:writeFailures.size?'error':'ready',message:[...writeFailures.values()][0]||'',invalidRecords,pending:writers.reduce((sum,writer)=>sum+writer.pending.length,0)}, application:'zalo-recall-capture', repository:__dir, messages: messages.size, recalls: recalls.length, reactions: reactionsByMsgId.size, controls: controls.length, flows: flows.length, diagnostics: lastDiagnostics, actionTypes: [...seenActionTypes].sort(), connection }));
+    res.end(JSON.stringify({revision:instanceId+':'+revision,seenRevision,unread:unreadCount(),storage:{state:writeFailures.size?'error':'ready',message:[...writeFailures.values()][0]||'',invalidRecords,pending:writers.reduce((sum,writer)=>sum+writer.pending.length,0)}, application:'zalo-recall-capture', repository:__dir, messages: messages.size, recalls: recalls.length, reactions: reactionsByMsgId.size, controls: controls.length, flows: flows.length, diagnostics: lastDiagnostics, actionTypes: [...seenActionTypes].sort(), advanced, connection }));
   } else {
     res.writeHead(404); res.end("not found");
   }
-},{postPaths:[startupPath,'/api/update/check','/api/update/apply','/api/restore','/api/read','/api/media/retry','/api/storage/retry','/api/storage/settings','/api/storage/clean','/api/history/key'],postTypes:{'/api/restore':'application/octet-stream'},allowCrossSiteGet:isAuthorizedInlineMediaRequest}));
+},{postPaths:[startupPath,'/api/mitm/enable','/api/mitm/disable','/api/update/check','/api/update/apply','/api/restore','/api/read','/api/media/retry','/api/storage/retry','/api/storage/settings','/api/storage/clean','/api/history/key'],postTypes:{'/api/restore':'application/octet-stream'},allowCrossSiteGet:isAuthorizedInlineMediaRequest}));
 
 const VIEWER_HTML = fs.readFileSync(path.join(__dir, "viewer.html"), "utf8");
 
@@ -1377,7 +1383,7 @@ function refreshZaloNames() {
     if (learned) { log(`name-cache: ${learned} profiles from local cache`); changed(); }
   } catch (e) { log('name-cache: refresh failed: ' + (e && e.message)); }
 }
-if (!officialOnly) {
+if (!probeOnly) {
   refreshZaloNames();
   setInterval(refreshZaloNames, 5 * 60 * 1000).unref();
 }
@@ -1386,10 +1392,144 @@ if (!officialOnly) {
 setTimeout(()=>buildMediaIndex().catch(()=>log('media cache index unavailable')),10000).unref();
 setInterval(()=>trimCache(PNG_CACHE,storageSettings.cacheLimitMiB*1024**2).catch(()=>{}),60000).unref();
 let mitmTransport = null;
+
+// ---------- advanced MITM lifecycle (advanced distribution only) -----------
+// Turns the hand-run start-mitm.ps1 flow into an in-app toggle: the agent owns
+// the proxy (Node MitmTransport + bundled Python) while a tiny PowerShell helper
+// does the Windows-only CA trust and Zalo relaunch. State is persisted so the
+// Disable button — and the next startup after a crash — always undo the trust by
+// exact thumbprint and never leave Zalo pointed at a dead proxy.
+const MITM_STATE_FILE = path.join(DATA_DIR, 'mitm', 'advanced-state.json');
+const MITM_STATUS_FIELDS = ['httpsResponses','websocketConnections','websocketFrames','decodedFrames','sessionKeysSeen','decodeErrors','tlsClientFailures','tlsServerFailures','droppedRecords','proxyPort','caThumbprint'];
+const ADVANCED_PROXY_PORT = (() => { const p = Number(process.env.ZCAP_MITM_PORT || 8848); return Number.isInteger(p) && p >= 1 && p <= 65535 ? p : 8848; })();
+const runMitmControlScript = promisify(execFile);
+let advancedBusy = false;
+const mitmErrors = {
+  'official-zalo-unavailable': 'Chưa tìm thấy bản Zalo PC chính thức trên máy.',
+  'proxy-start-failed': 'Không khởi chạy được bộ giải mã cục bộ. Hãy mở lại và thử lần nữa.',
+  'ZALO_NOT_FOUND': 'Chưa tìm thấy Zalo.exe để khởi động lại.',
+  'ZALO_NOT_OFFICIAL': 'Zalo.exe không phải bản chính thức có chữ ký hợp lệ.',
+  'CA_FILE_MISSING': 'Không tạo được chứng chỉ tạm của công cụ.',
+  'CA_THUMBPRINT_MISMATCH': 'Chứng chỉ tạm không khớp dấu vân tay mong đợi.',
+  'CONTROL_ERROR': 'Không thay đổi được tin cậy chứng chỉ hoặc khởi động lại Zalo.',
+};
+const mitmErrorMessage = code => mitmErrors[code] || 'Không bật/tắt được kết nối nâng cao. Hãy thử lại.';
+function resolveMitmPython() {
+  const bundled = path.join(__dir, 'runtime-mitm', 'python.exe');
+  return advanced && fs.existsSync(bundled) ? bundled : (process.env.ZCAP_PYTHON || 'python');
+}
+function readAdvancedState() { try { return JSON.parse(fs.readFileSync(MITM_STATE_FILE, 'utf8')); } catch { return null; } }
+function writeAdvancedState(state) {
+  fs.mkdirSync(path.dirname(MITM_STATE_FILE), { recursive: true });
+  const tmp = MITM_STATE_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(state));
+  fs.renameSync(tmp, MITM_STATE_FILE);
+}
+function clearAdvancedState() { try { fs.rmSync(MITM_STATE_FILE, { force: true }); } catch {} }
+function resetConnectionToOfficial(reason) {
+  for (const field of MITM_STATUS_FIELDS) delete connection[field];
+  Object.assign(connection, { transport: 'official', state: 'disconnected', reason });
+}
+async function runMitmControl(args) {
+  const { stdout } = await runMitmControlScript(
+    path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    ['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File', path.join(__dir, 'mitm-control.ps1'), ...args],
+    { cwd: __dir, windowsHide: true, timeout: 45000, maxBuffer: 65536 });
+  return JSON.parse(stdout);
+}
+function mitmStatusView() {
+  const state = readAdvancedState();
+  return {
+    enabled: !!mitmTransport,
+    proxyPort: connection.proxyPort ?? state?.proxyPort ?? null,
+    caThumbprint: connection.caThumbprint ?? state?.caThumbprint ?? null,
+    httpsResponses: connection.httpsResponses || 0,
+    decodedFrames: connection.decodedFrames || 0,
+    decodeErrors: connection.decodeErrors || 0,
+  };
+}
+async function enableAdvanced() {
+  const executable = process.env.ZCAP_ZALO_EXE;
+  if (!executable || !fs.existsSync(executable)) throw new Error('official-zalo-unavailable');
+  if (mitmTransport) return mitmStatusView();
+  const { MitmTransport } = await import('./mitm-transport.mjs');
+  const transport = new MitmTransport({
+    repository: __dir, port: ADVANCED_PROXY_PORT, python: resolveMitmPython(),
+    onRecord: handleRecord, onStatus: status => Object.assign(connection, status),
+  });
+  let ca;
+  try { ca = await transport.start(); }
+  catch { try { transport.stop(); } catch {} throw new Error('proxy-start-failed'); }
+  mitmTransport = transport;
+  connection.transport = 'mitm';
+  try {
+    const control = await runMitmControl(['-Action','Enable','-ZaloExe',executable,'-CertPath',ca.certificate,'-Thumbprint',ca.thumbprint,'-ProxyPort',String(ADVANCED_PROXY_PORT)]);
+    if (!control.ok) throw new Error(control.error || 'CONTROL_ERROR');
+    writeAdvancedState({ enabled:true, caThumbprint: ca.thumbprint, certPath: ca.certificate, proxyPort: ADVANCED_PROXY_PORT, zaloExe: executable, addedCert: !!control.addedCert, at: Date.now() });
+  } catch (error) {
+    // Roll back a partial enable: stop the proxy, undo any CA trust by thumbprint.
+    try { transport.stop(); } catch {}
+    mitmTransport = null;
+    await runMitmControl(['-Action','Cleanup','-ZaloExe',executable,'-Thumbprint',ca.thumbprint]).catch(()=>{});
+    clearAdvancedState();
+    resetConnectionToOfficial('official-debugging-blocked');
+    throw error;
+  }
+  return mitmStatusView();
+}
+async function disableAdvanced() {
+  const state = readAdvancedState();
+  const executable = state?.zaloExe || process.env.ZCAP_ZALO_EXE;
+  const thumbprint = state?.caThumbprint;
+  if (executable && thumbprint) {
+    const control = await runMitmControl(['-Action','Disable','-ZaloExe',executable,'-Thumbprint',thumbprint]);
+    if (!control.ok) throw new Error(control.error || 'CONTROL_ERROR');
+  }
+  if (mitmTransport) { try { mitmTransport.stop(); } catch {} mitmTransport = null; }
+  clearAdvancedState();
+  resetConnectionToOfficial('official-debugging-blocked');
+  return mitmStatusView();
+}
+async function cleanupLeftoverAdvanced(state) {
+  const executable = state.zaloExe || process.env.ZCAP_ZALO_EXE;
+  try {
+    if (executable && state.caThumbprint) await runMitmControl(['-Action','Cleanup','-ZaloExe',executable,'-Thumbprint',state.caThumbprint]);
+  } catch (error) { log('advanced: leftover cleanup failed: ' + (error && error.message)); }
+  clearAdvancedState();
+}
+async function probeOfficialZalo() {
+  const executable = process.env.ZCAP_ZALO_EXE;
+  if (!executable) { Object.assign(connection, {transport:'official', state:'disconnected', reason:'official-zalo-unavailable'}); return; }
+  const probe = new CdpPipe(executable, {timeout:8000});
+  try {
+    const version = await probe.start();
+    connection.zaloVersion = version.userAgent.match(/Zalo\/([^ ]+)/)?.[1];
+    Object.assign(connection, {transport:'official', state:'available', reason:'official-probe-only'});
+  } catch (error) {
+    Object.assign(connection, {transport:'official', state:'disconnected',
+      reason: error.message.startsWith('CDP_PIPE_BLOCKED') ? 'official-debugging-blocked' : 'official-probe-failed'});
+  } finally { probe.child?.kill(); }
+}
+async function mitmControlRequest(req, res) {
+  const json = (status, payload) => { res.writeHead(status, {'content-type':'application/json; charset=utf-8'}); res.end(JSON.stringify(payload)); };
+  if (req.headers['x-zcap-update-token'] !== updateToken) return json(403, {error:'Yêu cầu không hợp lệ.'});
+  if (process.platform !== 'win32') return json(409, {error:'Chế độ nâng cao chỉ chạy trên Windows.'});
+  let body = '';
+  for await (const chunk of req) { body += chunk; if (body.length > 256) return json(413, {error:'Yêu cầu quá lớn.'}); }
+  if (advancedBusy) return json(409, {error:'Đang xử lý kết nối nâng cao. Hãy thử lại.'});
+  advancedBusy = true;
+  try {
+    const result = req.url === '/api/mitm/enable' ? await enableAdvanced() : await disableAdvanced();
+    json(200, {ok:true, ...result});
+  } catch (error) {
+    json(409, {error: mitmErrorMessage(error && error.message)});
+  } finally { advancedBusy = false; }
+}
+
 if (TRANSPORT === 'mitm') {
   const {MitmTransport} = await import('./mitm-transport.mjs');
   mitmTransport = new MitmTransport({
-    repository: __dir, port: Number(process.env.ZCAP_MITM_PORT || 8848), python: process.env.ZCAP_PYTHON || 'python',
+    repository: __dir, port: ADVANCED_PROXY_PORT, python: process.env.ZCAP_PYTHON || 'python',
     onRecord: handleRecord, onStatus: status => Object.assign(connection, status),
   });
   await mitmTransport.start();
@@ -1397,27 +1537,14 @@ if (TRANSPORT === 'mitm') {
 }
 server.listen(VIEWER_PORT, "127.0.0.1", () => log(`viewer: http://localhost:${VIEWER_PORT}`));
 log(`connecting to Zalo PC via ${TRANSPORT}${TRANSPORT === 'tcp' ? ` on 127.0.0.1:${CDP_PORT}` : ''} …`);
-if (officialOnly) {
-  const executable = process.env.ZCAP_ZALO_EXE;
-  if (!executable) {
-    Object.assign(connection, {state:'disconnected', reason:'official-zalo-unavailable'});
-  } else {
-    const probe = new CdpPipe(executable, {timeout:8000});
-    try {
-      const version = await probe.start();
-      connection.zaloVersion = version.userAgent.match(/Zalo\/([^ ]+)/)?.[1];
-      Object.assign(connection, {state:'available', reason:'official-probe-only'});
-    } catch (error) {
-      Object.assign(connection, {
-        state:'disconnected',
-        reason: error.message.startsWith('CDP_PIPE_BLOCKED') ? 'official-debugging-blocked' : 'official-probe-failed',
-      });
-    } finally {
-      probe.child?.kill();
-    }
+if (probeOnly) {
+  await probeOfficialZalo();
+  if (advanced && process.platform === 'win32') {
+    const leftover = readAdvancedState();
+    if (leftover?.enabled) { log('advanced: cleaning up leftover MITM state from a previous run'); await cleanupLeftoverAdvanced(leftover); }
   }
 } else if (TRANSPORT !== 'mitm') {
   attachLoop();
 }
 
-for(const signal of ['SIGINT','SIGTERM'])process.on(signal,async()=>{try{await Promise.all(writers.map(writer=>writer.flush()));process.exit(0);}catch{process.exit(1);}});
+for(const signal of ['SIGINT','SIGTERM'])process.on(signal,async()=>{try{if(advanced&&mitmTransport){try{await disableAdvanced();}catch{}}await Promise.all(writers.map(writer=>writer.flush()));process.exit(0);}catch{process.exit(1);}});
