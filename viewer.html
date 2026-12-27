@@ -83,6 +83,10 @@ button:active{transform:translateY(1px)}
 .connection[data-state=ready] .status-dot{background:var(--ok);box-shadow:0 0 0 4px var(--accent-soft)}
 .connection[data-state=error] .status-dot{background:var(--danger);box-shadow:0 0 0 4px var(--danger-soft)}
 .connection-description{font-size:12px;color:var(--muted);margin:0}
+.advanced-connect{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.advanced-actions{display:flex;gap:8px;flex-wrap:wrap}
+.advanced-points{margin:8px 0;padding-left:20px;font-size:13px;line-height:1.5}
+.advanced-points li{margin:3px 0}
 .badge{display:inline-flex;align-items:center;border-radius:var(--r-pill);padding:3px 9px;font-size:11px;font-weight:650;background:var(--soft);color:var(--muted);white-space:nowrap}
 .badge.good{background:var(--accent-soft);color:var(--accent)}
 .badge.warn{background:var(--warn-soft);color:var(--warn)}
@@ -292,6 +296,10 @@ dialog h2{margin:0;font-size:19px;letter-spacing:-.3px}
   <section class="connection" id="connection" aria-label="Kết nối Zalo PC" data-state="waiting">
     <div class="connection-top"><div><div class="connection-title" id="connection-title" role="status"><span class="status-dot" aria-hidden="true"></span><span id="status-text">Đang kiểm tra kết nối…</span></div><p class="connection-description sr-only" id="connection-description">Đợi phản hồi từ agent cục bộ.</p></div><span class="badge" id="transport" hidden>Zalo PC</span></div>
     <details><summary>Chi tiết kết nối</summary><div class="diagnostics" id="diagnostics">Chưa có dữ liệu chẩn đoán.</div></details>
+    <div class="advanced-connect" id="advanced-connect" hidden>
+      <div class="advanced-actions"><button type="button" class="primary" id="advanced-enable" hidden>Thử kết nối nâng cao</button><button type="button" id="advanced-disable" hidden>Tắt kết nối nâng cao</button></div>
+      <p class="connection-description" id="advanced-status" role="status"></p>
+    </div>
   </section>
   <section aria-labelledby="section-title">
     <p id="section-description" class="sr-only">Tin thu hồi đã ghi nhận.</p>
@@ -329,6 +337,18 @@ dialog h2{margin:0;font-size:19px;letter-spacing:-.3px}
 </section>
 <h3>Dung lượng &amp; sao lưu</h3><div id="storage-summary" class="storage-summary"></div><p id="storage-message" role="status"></p><label>Giới hạn cache ảnh tạo lại (MiB)<input class="select" id="cache-limit" type="number" min="16" max="16384" step="1" value="512"></label><div class="storage-actions"><button type="button" id="save-cache-limit">Lưu giới hạn</button><button type="button" id="clean-cache">Dọn theo giới hạn</button><button type="button" id="clear-cache">Xóa cache ảnh tạo lại</button></div><p>Chỉ dọn ảnh xem trước do công cụ tạo. Tin nhắn, file đã lưu và cache gốc của Zalo được giữ lại.</p><div class="storage-actions"><a href="/api/backup" download id="backup-download">Tải bản sao lưu</a><a href="/api/export?tab=recall&amp;format=csv" download id="export-recall-csv">Xuất thu hồi (CSV)</a><a href="/api/export?tab=recall&amp;format=json" download id="export-recall-json">Xuất thu hồi (JSON)</a><a href="/api/export?tab=archive&amp;format=csv" download id="export-archive-csv">Xuất kho tin (CSV)</a><button type="button" id="restore-select">Khôi phục từ bản sao lưu</button><input type="file" id="restore-file" accept=".gz,.zcap.gz" hidden></div><p>Bản sao lưu chứa tin nhắn và file đính kèm đã lưu, không chứa khóa hay cấu hình kết nối. Khôi phục nhập bổ sung và giữ bản gốc đang có. Giới hạn giải nén: 2 GiB.</p><div id="restore-confirm" hidden><p id="restore-name"></p><button type="button" class="primary" id="restore-apply">Nhập bản sao lưu đã chọn</button></div></dialog>
 <dialog id="activity-dialog" aria-labelledby="activity-title"><div class="dialog-tools"><h2 id="activity-title">Hoạt động &amp; Giao thức Zalo</h2><button type="button" id="activity-refresh">Làm mới</button><button type="button" id="activity-close">Đóng</button></div><p id="activity-summary" class="update-note">Đang tải…</p><div class="activity-section"><h3>Phản ứng gần đây (WS 610/611/612)</h3><div id="activity-reactions" class="activity-list"></div></div><div class="activity-section"><h3>Sự kiện nhóm &amp; điều khiển (WS 601/603)</h3><div id="activity-events" class="activity-list"></div></div><div class="activity-section"><h3>Luồng giao thức gần đây (WS / HTTP / Redux)</h3><div id="activity-flows" class="activity-list"></div></div></dialog>
+<dialog id="advanced-dialog" aria-labelledby="advanced-dialog-title">
+  <h2 id="advanced-dialog-title">Bật kết nối nâng cao?</h2>
+  <p id="advanced-dialog-intro">Chế độ này giúp đọc tin khi Zalo PC từ chối kết nối thường. Khi bật, công cụ sẽ:</p>
+  <ul class="advanced-points">
+    <li>Cài một chứng chỉ (CA) riêng của công cụ vào <strong>kho tin cậy Windows của tài khoản bạn</strong> (CurrentUser\Root).</li>
+    <li>Chặn và giải mã <strong>lưu lượng TLS của Zalo</strong> qua một proxy chạy ngay trên máy (127.0.0.1).</li>
+    <li><strong>Khởi động lại Zalo PC</strong> để nó đi qua proxy này.</li>
+  </ul>
+  <p>Chỉ dùng trên máy của chính bạn. Khi bấm “Tắt kết nối nâng cao” hoặc đóng công cụ, chứng chỉ được gỡ đúng theo dấu vân tay và Zalo mở lại bình thường.</p>
+  <p id="advanced-dialog-error" role="alert" class="connection-description" hidden></p>
+  <div class="update-actions"><button type="button" id="advanced-cancel">Hủy</button><button type="button" class="primary" id="advanced-confirm">Đồng ý và bật</button></div>
+</dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 <script>
 'use strict';
@@ -398,7 +418,64 @@ function showConnection(stats) {
   if(stats.reactions) diagnostics.push(['Phản ứng',number(stats.reactions)]);
   if(stats.controls) diagnostics.push(['Sự kiện nhóm',number(stats.controls)]);
   $('diagnostics').innerHTML = diagnostics.map(([label,value]) => '<span>'+escapeHtml(label)+': <strong>'+escapeHtml(value)+'</strong></span>').join('');
+  showAdvanced(stats);
 }
+let advancedBusy = false;
+function showAdvanced(stats) {
+  const panel = $('advanced-connect');
+  if (!stats.advanced) { panel.hidden = true; return; }
+  const connection = stats.connection || {};
+  const active = connection.transport === 'mitm';
+  const offerable = connection.transport === 'official' && connection.reason === 'official-debugging-blocked';
+  panel.hidden = !(active || offerable);
+  if (advancedBusy) return;
+  $('advanced-enable').hidden = active || !offerable;
+  $('advanced-disable').hidden = !active;
+  if (active) {
+    const thumb = connection.caThumbprint ? connection.caThumbprint.slice(0, 16) + '…' : '—';
+    $('advanced-status').textContent = 'Đang bật · CA ' + thumb + ' · cổng ' + (connection.proxyPort || '—')
+      + ' · HTTPS ' + number(connection.httpsResponses) + ' · gói giải mã ' + number(connection.decodedFrames)
+      + (Number(connection.decodeErrors) ? ' · lỗi giải mã ' + number(connection.decodeErrors) : '');
+  } else if (offerable) {
+    $('advanced-status').textContent = 'Zalo chặn kết nối thường. Có thể thử chế độ nâng cao (sẽ hỏi đồng ý cài chứng chỉ).';
+  } else {
+    $('advanced-status').textContent = '';
+  }
+}
+$('advanced-enable').onclick = () => { $('advanced-dialog-error').hidden = true; $('advanced-confirm').disabled = false; $('advanced-dialog').showModal(); };
+$('advanced-cancel').onclick = () => $('advanced-dialog').close();
+$('advanced-confirm').onclick = async () => {
+  $('advanced-confirm').disabled = true;
+  $('advanced-dialog-error').hidden = true;
+  advancedBusy = true;
+  $('advanced-enable').hidden = true;
+  $('advanced-status').textContent = 'Đang bật kết nối nâng cao… Zalo sẽ khởi động lại.';
+  try {
+    await updateRequest('/api/mitm/enable');
+    $('advanced-dialog').close();
+    advancedBusy = false;
+    load({ automatic: false });
+  } catch (error) {
+    advancedBusy = false;
+    $('advanced-dialog-error').textContent = error.message;
+    $('advanced-dialog-error').hidden = false;
+    $('advanced-confirm').disabled = false;
+  }
+};
+$('advanced-disable').onclick = async () => {
+  advancedBusy = true;
+  $('advanced-disable').disabled = true;
+  $('advanced-status').textContent = 'Đang tắt kết nối nâng cao và gỡ chứng chỉ…';
+  try {
+    await updateRequest('/api/mitm/disable');
+  } catch (error) {
+    $('advanced-status').textContent = error.message;
+  } finally {
+    advancedBusy = false;
+    $('advanced-disable').disabled = false;
+    load({ automatic: false });
+  }
+};
 function rowState(item) {return item.source === 'sidebar' ? 'preview' : item.recovered ? 'recovered' : 'missing';}
 function empty(title, description, action) {return '<div class="empty"><div class="empty-icon" aria-hidden="true">↶</div><h3>'+escapeHtml(title)+'</h3><p>'+escapeHtml(description)+'</p>'+(action ? '<button type="button" class="primary" data-open-archive>Đến kho tin nhắn</button>' : '')+'</div>';}
 function avatarHtml(url, name) {const letter = escapeHtml(Array.from(String(name || '?'))[0] || '?'); return url ? '<span class="avatar"><img src="'+escapeHtml(url)+'" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.closest(\'.avatar\').textContent=\''+letter.replace(/'/g,'')+'\'"></span>' : '<span class="avatar" aria-hidden="true">'+letter+'</span>';}
