@@ -561,16 +561,18 @@ function renderMessageMedia(item, source) {
 }
 function safeMediaUrl(value) {if(typeof value !== 'string') return null; if(value.startsWith('media/')) return '/'+value; try {const url = new URL(value, location.origin); return ['http:','https:'].includes(url.protocol) ? url.href : null;} catch {return null;}}
 function conversationLabel(item,event) {
-  const id = item.conversationId || event?.conversationId;
-  const name = item.convName || event?.convName || id;
+  const id = String(item.conversationId || event?.conversationId || '').trim();
+  const name = String(item.convName || event?.convName || '').trim();
   const group = item.isGroup ?? event?.isGroup;
-  return name ? (group === true ? 'Nhóm: ' : group === false ? 'Trò chuyện: ' : 'Hội thoại: ') + name : 'Chưa xác định hội thoại';
+  const kind = group === true ? 'Nhóm' : group === false ? 'Trò chuyện' : 'Hội thoại';
+  if (name) return kind + ': ' + name;
+  return id ? kind + ' chưa rõ tên' : 'Chưa xác định hội thoại';
 }
 function chatLocation(item,event) {
   const id=String(item.conversationId||event?.conversationId||item.msgKey||'').trim();
   const name=String(item.convName||event?.convName||'').trim();
-  const label=name?conversationLabel({...item,conversationId:id,convName:name},event):id?'Chat ID: '+id:'Chưa rõ chat';
-  return '<span class="chat-location'+(id||name?'':' unknown')+'">'+escapeHtml(label)+'</span>'+(name&&id?'<span class="chat-id">ID: '+escapeHtml(id)+'</span>':'');
+  const label=name?conversationLabel({...item,conversationId:id,convName:name},event):(id?'Hội thoại chưa rõ tên':'Chưa rõ chat');
+  return '<span class="chat-location'+(id||name?'':' unknown')+'"'+(id?' title="ID: '+escapeHtml(id)+'"':'')+'>'+escapeHtml(label)+'</span>'+(name&&id?'<span class="chat-id">ID: '+escapeHtml(id)+'</span>':'');
 }
 function renderLinks(item) {
   return '<div class="message-links">'+(item.links || []).map(link => {const safe=safeMediaUrl(link); return safe ? '<a href="'+escapeHtml(safe)+'" target="_blank" rel="noopener noreferrer">'+escapeHtml(link)+'</a>' : '';}).join('')+'</div>';
@@ -940,7 +942,7 @@ async function loadActivity() {
     const hookVer = diag?.hookVersion ? 'Hook v' + diag.hookVersion + ' (' + (diag.discoveredPath || 'auto') + ')' : 'Chế độ socket';
     $('activity-summary').textContent = hookVer + ' · Phản ứng: ' + number(rxData.total) + ' · Sự kiện nhóm: ' + number(evData.total) + ' · Luồng: ' + number(flData.total) + cmds;
     $('activity-reactions').innerHTML = rxData.items.length
-      ? rxData.items.slice(0, 20).map(r => '<div class="activity-item"><strong>' + escapeHtml(r.convName || ('Tin #' + r.msgId)) + '</strong>' + (r.text ? '<div class="activity-meta">' + escapeHtml(r.text) + '</div>' : '') + renderReactions(r) + '</div>').join('')
+      ? rxData.items.slice(0, 20).map(r => '<div class="activity-item"><strong>' + escapeHtml(r.convName ? (r.isGroup === true ? 'Nhóm: ' : '') + r.convName : (r.fromName ? 'Bởi: ' + r.fromName : 'Tin #' + r.msgId)) + '</strong>' + (r.text ? '<div class="activity-meta">' + escapeHtml(r.text) + '</div>' : '') + renderReactions(r) + '</div>').join('')
       : '<p class="update-note">Chưa có phản ứng nào được ghi nhận.</p>';
     const actLabels = {join:'Tham gia nhóm',leave:'Rời nhóm',kick:'Mời ra khỏi nhóm',update:'Cập nhật nhóm',rename:'Đổi tên nhóm',pin:'Ghim tin nhắn',unpin:'Bỏ ghim'};
     $('activity-events').innerHTML = evData.items.length

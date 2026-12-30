@@ -1369,7 +1369,7 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     const formatReactRow = id => {
       const m = messages.get(String(id));
       const conv = m ? conversationView(m, conversations) : {};
-      return { msgId: id, convName: conv.convName || '', isGroup: conv.isGroup ?? null, text: m ? String(textOfMsg(m) || '').slice(0, 120) : '', reactions: reactionsSummary(id) || [] };
+      return { msgId: id, convName: conv.convName || '', isGroup: conv.isGroup ?? null, fromName: m ? nameOf(m.fromUid) : '', text: m ? String(textOfMsg(m) || '').slice(0, 120) : '', reactions: reactionsSummary(id) || [] };
     };
     const items = msgId
       ? [formatReactRow(msgId)]

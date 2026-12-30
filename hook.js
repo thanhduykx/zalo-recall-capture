@@ -654,7 +654,7 @@
       if (!Array.isArray(msgs)) continue;
       if (convObj && typeof convObj === "object") {
         const meta = {
-          convName: convObj.groupName || convObj.displayName || convObj.name || "",
+          convName: convObj.groupName || convObj.convName || convObj.displayName || convObj.zName || convObj.name || "",
           isGroup:
             typeof convObj.isGroup === "boolean"
               ? convObj.isGroup
@@ -1070,7 +1070,7 @@
         if (c && (c.userId != null || c.conversationId != null || c.threadId != null || c.id != null)) {
           const cid = String(c.userId ?? c.conversationId ?? c.threadId ?? c.id);
           noteConversation(cid, {
-            convName: c.groupName || c.displayName || c.name,
+            convName: c.groupName || c.convName || c.displayName || c.zName || c.name,
             isGroup: typeof c.isGroup === "boolean" ? c.isGroup : c.groupId != null || c.groupName ? true : undefined,
           });
           return cid;
@@ -1622,8 +1622,39 @@
       if (now - __lastNameHarvest < 20000) return;
       __lastNameHarvest = now;
       const NAME_KEYS = ["dName", "displayName", "zaloName", "zName", "fullName", "name"];
+      const CONV_NAME_KEYS = ["groupName", "convName", "displayName", "zaloName", "zName", "title", "name"];
       const UID = /^\d{6,}$/;
+      const CONV_ID = /^(?:g)?\d{6,}$/i;
       const out = [], seen = new Set();
+      const convMap = new Map();
+      const convNameOf = (v, id) => {
+        if (!v || typeof v !== "object") return "";
+        for (const k of CONV_NAME_KEYS) {
+          const s2 = v[k];
+          if (typeof s2 === "string") {
+            const t = s2.trim();
+            if (t && t !== "undefined" && t.length <= 256 && !UID.test(t) && t !== id && t !== "g" + id && "g" + t !== id) return t;
+          }
+        }
+        return "";
+      };
+      const noteConv = (id, v, keyHint) => {
+        if (!v || typeof v !== "object" || Array.isArray(v)) return;
+        // Never treat message records as conversations.
+        if (v.msgId != null || v.cliMsgId != null || v.globalMsgId != null) return;
+        const keyId = keyHint != null && CONV_ID.test(String(keyHint)) ? String(keyHint) : null;
+        const explicit = v.groupId ?? v.groupID ?? v.conversationId ?? v.convId ?? v.threadId ?? null;
+        let cid = keyId || (explicit != null && CONV_ID.test(String(explicit)) ? String(explicit) : null);
+        const isGroup = typeof v.isGroup === "boolean" ? v.isGroup : (v.groupId != null || v.groupID != null || v.groupName != null ? true : undefined);
+        if (!cid && isGroup === false) cid = uidOfVal(v);
+        if (!cid) return;
+        const name = convNameOf(v, cid);
+        if (!name && isGroup === undefined) return;
+        const prev = convMap.get(cid) || { conversationId: cid };
+        if (name) prev.convName = name;
+        if (isGroup !== undefined) prev.isGroup = isGroup;
+        convMap.set(cid, prev);
+      };
       const nameOfVal = (v) => {
         if (!v || typeof v !== "object") return null;
         for (const k of NAME_KEYS) { const s2 = v[k]; if (typeof s2 === "string") { const t = s2.trim(); if (t && !UID.test(t) && t !== "undefined" && t.length <= 256) return t; } }
@@ -1643,13 +1674,14 @@
         if (!node || typeof node !== "object" || depth > 8) continue;
         visited++;
         let count = 0;
-        const entries = node instanceof Map ? node.entries() : Object.entries(node);
+        const entries = (node instanceof Map || Object.prototype.toString.call(node) === "[object Map]") ? node.entries() : Object.entries(node);
         for (const [k, v] of entries) {
           if (count++ > 2000) break;
           if (!v || typeof v !== "object") continue;
           if (UID.test(String(k))) { const nm = nameOfVal(v); if (nm && !seen.has(String(k))) { seen.add(String(k)); out.push([String(k), nm]); } }
           const uid = uidOfVal(v), nm2 = nameOfVal(v);
           if (uid && nm2 && !seen.has(uid)) { seen.add(uid); out.push([uid, nm2]); }
+          if (convMap.size < 1000) noteConv(k, v, k);
           if (depth < 8) {
             if (Array.isArray(v)) { for (let i = 0; i < Math.min(v.length, 3000); i++) { const e = v[i]; if (e && typeof e === "object") queue.push({ node: e, depth: depth + 1 }); } }
             else queue.push({ node: v, depth: depth + 1 });
@@ -1657,6 +1689,9 @@
         }
       }
       for (let i = 0; i < out.length; i += 1000) send("names", out.slice(i, i + 1000));
+      // Conversation/group names come from the same read-only store harvest so
+      // archive cards, filters and activity rows show names instead of long IDs.
+      for (const c of convMap.values()) send("conversation", c);
     }
 
     const run = () => {

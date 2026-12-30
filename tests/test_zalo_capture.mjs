@@ -752,3 +752,24 @@ test("recall window: older loaded messages beyond the hot tail are archived and 
   assert.equal(recalls[0].data.msgIds[0], "w0");
   assert.equal(h.sandbox.__zcapOriginals.get("w0").content, "msg-0", "original survives the recall");
 });
+
+test("store harvest learns group names and isGroup flags for archive/activity labels", () => {
+  const h = createHarness({
+    conversations: { alls: {} },
+    convById: {
+      g326000314919377933: { groupName: "RUT VTS - ĐIỆN, NƯỚC, NET TT TPHCM", isGroup: true, groupId: "326000314919377933", lastMessage: { msgId: "1" } },
+      g999000111222333: { convName: "Nhóm theo convName", isGroup: true },
+    },
+    sidebar: {
+      "4186708665740656273": { displayName: "Duy", isGroup: false },
+    },
+  });
+  const convs = h.events.filter((e) => e.kind === "conversation");
+  const byId = new Map(convs.map((e) => [String(e.data.conversationId), e.data]));
+  assert.equal(byId.get("g326000314919377933")?.convName, "RUT VTS - ĐIỆN, NƯỚC, NET TT TPHCM");
+  assert.equal(byId.get("g326000314919377933")?.isGroup, true);
+  assert.equal(byId.get("g999000111222333")?.convName, "Nhóm theo convName");
+  assert.equal(byId.get("4186708665740656273")?.convName, "Duy");
+  // A raw message object must never be mistaken for a conversation named after its message id.
+  assert.equal(byId.has("msg-should-not-exist"), false);
+});
