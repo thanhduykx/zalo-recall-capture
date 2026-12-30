@@ -363,10 +363,12 @@ def project_messages(payload) -> list[dict]:
                 target_cli = identifier(t.get("cMsgID") or t.get("cliMsgId"))
                 if not target_id and not target_cli:
                     continue
+                r_name = next((item.get(k) for k in ("dName", "displayName", "fromD", "fromName", "zName") if isinstance(item.get(k), str) and item.get(k).strip()), "")
+                r_name = r_name.strip()[:256] if r_name else None
                 records.append({"kind": "reaction", "at": observed_at, "data": {
                     "targetMsgId": target_id or "", "targetCliMsgId": target_cli or "",
                     "conversationId": conversation, "isGroup": group, "fromUid": sender,
-                    "rIcon": r_icon, "rType": r_type, "ts": _normalize_timestamp(item.get("ts")),
+                    "dName": r_name, "rIcon": r_icon, "rType": r_type, "ts": _normalize_timestamp(item.get("ts")),
                 }})
 
     # 3. Group controls & control-channel undo/metadata (cmd=601/603)
@@ -397,6 +399,20 @@ def project_messages(payload) -> list[dict]:
                 records.append({"kind": "conversation", "at": observed_at, "data": {
                     "conversationId": group_id, "convName": group_name, "isGroup": True,
                 }})
+            member_pairs = []
+            for mk in ("updateMembers", "memberInfos", "members", "memVerList", "mems"):
+                arr = inner.get(mk)
+                if not isinstance(arr, list):
+                    continue
+                for mem in arr[:200]:
+                    if not isinstance(mem, dict):
+                        continue
+                    mid = identifier(mem.get("id") or mem.get("uid") or mem.get("userId"))
+                    raw = mem.get("dName") or mem.get("name") or mem.get("displayName") or mem.get("zName")
+                    if mid and isinstance(raw, str) and raw.strip():
+                        member_pairs.append([mid, raw.strip()[:256]])
+            if member_pairs:
+                records.append({"kind": "names", "at": observed_at, "data": member_pairs})
             if "undo" in act or "recall" in act or "delete_everyone" in act or "vanish" in act:
                 target = identifier(inner.get("globalMsgId") or inner.get("msgId") or item.get("globalMsgId"))
                 target_cli = identifier(inner.get("cliMsgId") or item.get("cliMsgId"))

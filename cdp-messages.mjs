@@ -109,11 +109,13 @@ export function projectSocketMessages(payload,at=Date.now()) {
       let rc=item.content;if(typeof rc==='string'){try{rc=json(rc);}catch{rc=null;}}
       if(!rc||typeof rc!=='object')continue;
       const rIcon=typeof rc.rIcon==='string'?rc.rIcon.slice(0,32):'',rType=Number.isSafeInteger(rc.rType)?rc.rType:0;
+      const rawReactName=item.dName??item.displayName??item.fromD??item.fromName??item.zName;
+      const rDname=typeof rawReactName==='string'&&rawReactName.trim()?rawReactName.trim().slice(0,256):'';
       const targets=Array.isArray(rc.rMsg)?rc.rMsg:[];
       for(const t of targets.slice(0,20)){
         const targetMsgId=id(t?.gMsgID||t?.globalMsgId||t?.msgId),targetCliMsgId=id(t?.cMsgID||t?.cliMsgId);
         if(!targetMsgId&&!targetCliMsgId)continue;
-        records.push({kind:'reaction',at,data:{targetMsgId:targetMsgId||'',targetCliMsgId:targetCliMsgId||'',conversationId:conversation,isGroup:group,fromUid:sender,rIcon,rType,ts:timestampMs(item.ts)}});
+        records.push({kind:'reaction',at,data:{targetMsgId:targetMsgId||'',targetCliMsgId:targetCliMsgId||'',conversationId:conversation,isGroup:group,fromUid:sender,dName:rDname||undefined,rIcon,rType,ts:timestampMs(item.ts)}});
       }
     }
   }
@@ -137,6 +139,21 @@ export function projectSocketMessages(payload,at=Date.now()) {
       }else if(act&&groupId){
         const actorUid=id(inner.sourceId||inner.creatorId||item.uidFrom)||'';
         let actorName='';
+        // Group member arrays often carry uid -> display name pairs. Harvest all
+        // of them so reaction authors and group events resolve to real names.
+        const memberPairs=[];
+        for(const mk of ['updateMembers','memberInfos','members','memVerList','mems']){
+          const arr=inner[mk];
+          if(!Array.isArray(arr))continue;
+          for(const mem of arr.slice(0,200)){
+            if(!mem||typeof mem!=='object')continue;
+            const mid=id(mem.id||mem.uid||mem.userId);
+            const raw=mem.dName??mem.name??mem.displayName??mem.zName;
+            const mn=typeof raw==='string'?raw.trim().slice(0,256):'';
+            if(mid&&mn)memberPairs.push([mid,mn]);
+          }
+        }
+        if(memberPairs.length)records.push({kind:'names',at,data:memberPairs});
         for(const nk of ['sourceName','dName','fromName','creatorName','name']){
           const nv=inner[nk];
           if(typeof nv==='string'&&nv.trim()){actorName=nv.trim().slice(0,256);break;}

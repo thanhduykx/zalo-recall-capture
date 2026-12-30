@@ -217,10 +217,18 @@ function noteConversation(record, persist = true) {
   if (typeof record.isGroup === 'boolean') next.isGroup = record.isGroup;
   if (JSON.stringify(previous) !== JSON.stringify(next)) {conversations.set(id,next); if (persist) {conversationStream.write(JSON.stringify({conversationId:id,...next})+'\n');changed();}}
 }
-const nameByUid = new Map();   // uid -> display name (from message dName)
+const nameByUid = new Map();   // uid -> display name (message/reaction/member dName, profile cache)
+const NAMES_LOG = path.join(DATA_DIR, 'names.jsonl');
+let nameStream = null;
 
 function noteName(uid, dName) {
-  if (uid != null && dName && dName !== "undefined") nameByUid.set(String(uid), dName);
+  if (uid == null || typeof dName !== 'string') return;
+  const id = String(uid), clean = dName.trim().slice(0, 256);
+  if (!id || !clean || clean === 'undefined') return;
+  if (id === clean || !/^[A-Za-z0-9_.:-]{1,64}$/.test(id)) return;
+  if (nameByUid.get(id) === clean) return;
+  nameByUid.set(id, clean);
+  if (nameStream) { nameStream.write(JSON.stringify({ uid: id, name: clean }) + '\n'); changed(); }
 }
 function nameOf(uid) {
   if (uid == null) return undefined;
@@ -246,6 +254,7 @@ function toast(title, message) {
 async function loadExisting() {
   const invalid = () => {invalidRecords++;};
   for(const file of await listFiles(MEDIA_DIR)) mediaSizes.set(file.name,file.size);
+  await readRecords(NAMES_LOG,record=>{if(!record||typeof record.uid!=='string'||typeof record.name!=='string')return false;noteName(record.uid,record.name);return true;},invalid);
   await readRecords(CONVERSATIONS_LOG,record=>{if(!record || typeof record.conversationId!=='string')return false;noteConversation(record,false);return true;},invalid);
   await readRecords(MESSAGES_LOG,record=>{
     if(!record || !record.msgId)return false;
@@ -265,6 +274,7 @@ async function loadExisting() {
   },invalid);
   await readRecords(REACTIONS_LOG,record=>{
     if(!record || (!record.targetMsgId && !record.targetCliMsgId) || !record.fromUid)return false;
+    if (record.dName) noteName(record.fromUid, record.dName);
     indexReaction(record);return true;
   },invalid);
   await readRecords(CONTROLS_LOG,record=>{
@@ -287,8 +297,9 @@ const conversationStream = makeWriter(CONVERSATIONS_LOG);
 const seenStream = makeWriter(seenPath);
 const flowStream = makeWriter(FLOWS_LOG);
 const reactionStream = makeWriter(REACTIONS_LOG);
+nameStream = makeWriter(NAMES_LOG);
 const controlStream = makeWriter(CONTROLS_LOG);
-const writers = [msgStream,recallStream,conversationStream,seenStream,flowStream,reactionStream,controlStream];
+const writers = [msgStream,recallStream,conversationStream,seenStream,flowStream,reactionStream,nameStream,controlStream];
 function log(...a) { console.log(new Date().toISOString().slice(11, 19), ...a); }
 
 // ---------- record handlers -------------------------------------------------
@@ -394,13 +405,16 @@ function reactionsSummary(msgId) {
     const cur = grouped.get(key) || { icon: key, rType: r.rType, count: 0, users: [] };
     cur.count++;
     const uname = nameOf(r.fromUid);
-    if (uname && !cur.users.includes(uname) && cur.users.length < 10) cur.users.push(uname);
+    const label = uname && uname !== String(r.fromUid) ? uname : ('Người dùng #' + String(r.fromUid || '').slice(-4));
+    if (label && !cur.users.includes(label) && cur.users.length < 10) cur.users.push(label);
     grouped.set(key, cur);
   }
   return [...grouped.values()];
 }
 function onReaction(rec) {
   if (!rec || (!rec.targetMsgId && !rec.targetCliMsgId) || !rec.fromUid) return;
+  const dName = typeof rec.dName === 'string' ? rec.dName.trim().slice(0, 256) : '';
+  if (dName) noteName(rec.fromUid, dName);
   const entry = {
     at: rec._at || Date.now(),
     targetMsgId: rec.targetMsgId ? String(rec.targetMsgId) : (msgIdByCliId.get(String(rec.targetCliMsgId)) || ''),
@@ -408,6 +422,7 @@ function onReaction(rec) {
     conversationId: String(rec.conversationId || ''),
     isGroup: rec.isGroup,
     fromUid: String(rec.fromUid),
+    dName: dName || undefined,
     rIcon: String(rec.rIcon || '').slice(0, 32),
     rType: Number.isSafeInteger(rec.rType) ? rec.rType : 0,
     ts: timestampMs(rec.ts),
@@ -1047,7 +1062,7 @@ async function managementRequest(req,res) {
   try {
     if(pathname==='/api/storage'){
       const [media,cache]=await Promise.all([listFiles(MEDIA_DIR),listFiles(PNG_CACHE)]);
-      const logs=await Promise.all([MESSAGES_LOG,RECALLS_LOG,CONVERSATIONS_LOG,seenPath,REACTIONS_LOG,CONTROLS_LOG].map(async filename=>{try{return (await fs.promises.stat(filename)).size;}catch{return 0;}}));
+      const logs=await Promise.all([MESSAGES_LOG,RECALLS_LOG,CONVERSATIONS_LOG,seenPath,REACTIONS_LOG,CONTROLS_LOG,NAMES_LOG].map(async filename=>{try{return (await fs.promises.stat(filename)).size;}catch{return 0;}}));
       json(200,{mediaBytes:media.reduce((sum,file)=>sum+file.size,0),mediaFiles:media.length,cacheBytes:cache.reduce((sum,file)=>sum+file.size,0),recordBytes:logs.reduce((a,b)=>a+b,0),...storageSettings,invalidRecords,failedDownloads:[...downloadStates.values()].filter(state=>state==='failed').length});return true;
     }
     if(pathname==='/api/backup'){
@@ -1120,7 +1135,7 @@ async function managementRequest(req,res) {
       const record=messages.get(String(input.msgId));if(!record || !mediaView(record).media || record.mediaLocal)throw new Error('Không có tệp cần tải lại.');downloadMedia(record);json(202,{queued:true});
     } else if(pathname==='/api/storage/retry'){
       await Promise.all(writers.map(writer=>writer.flush()));
-      for(const [writer,records] of [[msgStream,messages.values()],[recallStream,recalls],[conversationStream,[...conversations].map(([conversationId,value])=>({conversationId,...value}))],[seenStream,[...seenRecalls].map(key=>({key}))],[reactionStream,allReactionRecords()],[controlStream,controls]]){
+      for(const [writer,records] of [[msgStream,messages.values()],[recallStream,recalls],[conversationStream,[...conversations].map(([conversationId,value])=>({conversationId,...value}))],[seenStream,[...seenRecalls].map(key=>({key}))],[reactionStream,allReactionRecords()],[nameStream,[...nameByUid].map(([uid,name])=>({uid,name}))],[controlStream,controls]]){
         if(!writer.overflow)continue;
         for(const record of records){writer.write(JSON.stringify(record)+'\n');if(writer.pending.length>500)await writer.flush();}
         await writer.flush();writer.overflow=false;writeFailures.delete(writer.filename);

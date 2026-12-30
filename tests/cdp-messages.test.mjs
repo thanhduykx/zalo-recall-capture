@@ -85,3 +85,14 @@ test('projectSocketMessages extracts target ID from nested deleteMsg object and 
   const reply=records.find(r=>r.data.msgId==='9998').data;
   assert.equal(reply.quote.text,'Photo caption');
 });
+
+test('wire reactions carry sender dName and group control member lists yield names', () => {
+  const records = projectSocketMessages({data:{
+    reactGroups:[{uidFrom:'12',idTo:'99',dName:'Lan',ts:'1796722646496',content:JSON.stringify({rType:5,rIcon:'/-heart',rMsg:[{gMsgID:600,cMsgID:6000}]})}],
+    controls:[{controlId:'c2',content:{act:'join',data:JSON.stringify({groupId:'99',groupName:'G',sourceId:'12',memberInfos:[{id:'12',dName:'Lan'},{id:'13',displayName:'Minh'},{id:'14',name:''}]})}}],
+  }});
+  const reaction = records.find(r => r.kind === 'reaction');
+  assert.equal(reaction.data.dName, 'Lan');
+  const names = records.find(r => r.kind === 'names');
+  assert.deepEqual(names.data, [['12', 'Lan'], ['13', 'Minh']]);
+});
