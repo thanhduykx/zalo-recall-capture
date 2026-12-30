@@ -6,6 +6,7 @@
 - Thêm **Trì hoãn báo “Đã xem”** (0–3600 giây): `hook.js` giữ lại POST đã xem gốc và phát lại sau N giây (hoặc khi đóng trang; `window.__zcapFlushDelayedSeen()` để gửi ngay), kèm luồng `ghost/seen-replay`.
 - Tăng cửa sổ ghi nhớ bản gốc từ 120 lên 300 tin gần nhất mỗi hội thoại: tin cũ đã nạp (ví dụ khi cuộn lên) cũng được lưu bản gốc và phát hiện thu hồi qua thay đổi chữ ký rẻ, trong khi chỉ 120 tin đuôi được băm nội dung mỗi lần cập nhật kho.
 - Tên người tương tác cảm xúc/tên nhóm: `cdp-messages`/`mitm_wire.py` lấy `dName` (hoặc `displayName`/`fromD`) của reaction và tên thành viên trong control; `nameByUid` được lưu ở `data/names.jsonl`; tooltip phản ứng không còn UID dài (rơi về `Người dùng #xxxx` khi chưa biết tên) và tiêu đề phản ứng dùng tên nhóm/người gửi.
+- Ảnh & media: ghép tệp cache Zalo (`sticker/<catId>/<id>/…`, tên tệp băm) với tin nhắn đã lưu để hiện đúng hội thoại/người gửi thay vì “Chưa rõ chat”; đánh dấu `matched` và đổi nhãn “Cache Zalo · Đã ghép tin nhắn”.
 - Sửa bản OfficialOnly: Zalo PC 26.12.20 có `debug-guard.js` từ chối `--remote-debugging-pipe` trên bản cài chính thức (chỉ mở khi có `zdbg-token` ký bằng khóa riêng của Zalo). Launcher giờ tự tạo bản sao runtime đã vá debug-guard + tắt integrity fuse (`zalo-runtime/copy-*`), dừng Zalo đang chạy rồi kết nối pipe với đủ hook/ghost/lịch sử như bản Desktop; bản cài gốc không bị sửa.
 - `ghost.mjs`: đọc/kiểm tra cài đặt, chỉ nhận trường boolean đã biết. Sửa `packaging/build.ps1` để bản OfficialOnly vẫn đóng gói tệp mới.
 

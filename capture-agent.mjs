@@ -1279,7 +1279,39 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
       const ts = sentTime(m);
       archived.push({...view,downloadState:downloadStates.get(String(m.msgId)) || (view.mediaSaved?'saved':null),...conversationView(m,conversations),fromName:nameOf(m.fromUid),text:textOfMsg(m),msgId:m.msgId,ts,mtime:ts,url:view.media,f:view.fileName || String(m.msgId),ext:local ? path.extname(local).slice(1) : '',kind:view.mediaKind,size});
     }
-    let idx = [...archived,...getMediaIndex().map(m=>({...m,f:m.rel,ts:m.mtime,conversationId:'',convName:'',isGroup:null}))];
+    // Index archived messages so cache files (sticker/<catId>/<id>/<hash> and
+    // hashed media names) resolve to their real chat/sender instead of "Chưa rõ chat".
+    const stickerIndex = new Map();
+    const nameIndex = new Map();
+    const remember = (map, key, m) => {
+      if (!key) return;
+      const prev = map.get(key);
+      if (!prev || (!conversationView(prev, conversations).convName && conversationView(m, conversations).convName)) map.set(key, m);
+    };
+    const basenameKey = (value) => String(value || '').replace(/\.[a-z0-9]{2,5}$/i, '').toLowerCase();
+    for (const m of messages.values()) {
+      const content = m.content;
+      if (content && typeof content === 'object' && content.id != null && content.catId != null) {
+        remember(stickerIndex, String(content.catId) + '/' + String(content.id), m);
+      }
+      for (const candidate of mediaCandidates(m)) {
+        try {
+          const base = basenameKey(path.posix.basename(new URL(candidate).pathname));
+          if (base.length >= 8) remember(nameIndex, base, m);
+        } catch {}
+      }
+      if (m.mediaLocal) { const base = basenameKey(path.basename(m.mediaLocal)); if (base) remember(nameIndex, base, m); }
+    }
+    const enrichCacheEntry = (entry) => {
+      const rel = String(entry.rel || '').replace(/\\/g, '/');
+      let matchedMsg = null;
+      const stickerMatch = /(?:^|\/)sticker\/(\d+)\/(\d+)\//i.exec(rel);
+      if (stickerMatch) matchedMsg = stickerIndex.get(stickerMatch[1] + '/' + stickerMatch[2]) || null;
+      if (!matchedMsg) matchedMsg = nameIndex.get(basenameKey(path.posix.basename(rel))) || null;
+      if (!matchedMsg) return {...entry, f: entry.rel, ts: entry.mtime, conversationId: '', convName: '', isGroup: null, matched: false};
+      return {...entry, f: entry.rel, ts: entry.mtime, ...conversationView(matchedMsg, conversations), fromName: nameOf(matchedMsg.fromUid), text: textOfMsg(matchedMsg), msgId: matchedMsg.msgId, matched: true};
+    };
+    let idx = [...archived,...getMediaIndex().map(enrichCacheEntry)];
     idx = filterArchive(idx,u.searchParams);
 
     if (kind) idx = idx.filter((m) => m.kind === kind);
