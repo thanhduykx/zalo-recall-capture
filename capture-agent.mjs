@@ -28,19 +28,22 @@ import {randomBytes,createHash} from 'node:crypto';
 import {inspectUpdate,readUpdateState,writeUpdateState,launchUpdateWorker,UpdateError} from './app-update.mjs';
 import {readRecords,RecordWriter,atomicJson,listFiles,trimCache} from './archive-storage.mjs';
 import {writeBackup,stageBackup,discardStaging} from './archive-backup.mjs';
+import {GHOST_DEFAULTS,normalizeGhostSettings,hasGhostField} from './ghost.mjs';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 const officialOnly = fs.existsSync(path.join(__dir, 'official-only'));
-// The advanced distribution has the same probe-only base as official-only (no
-// TCP/pipe capture modules in the payload) but additionally bundles the Python
-// MITM runtime and exposes the in-app enable/disable endpoints below.
+// The advanced distribution keeps the probe-only base (TCP/pipe capture modules
+// are not used until its in-app MITM is enabled). The official build creates a
+// patched runtime copy and runs the full hook stack like the Desktop build:
+// official Zalo 26.12.20 refuses --remote-debugging-pipe unless debug-guard is
+// patched (see runtime-copy.mjs).
 const advanced = fs.existsSync(path.join(__dir, 'advanced'));
-const probeOnly = officialOnly || advanced;
-const {readZaloProfileCache} = probeOnly ? {} : await import('./name-cache.mjs');
-const {readZaloSharedFiles} = probeOnly ? {} : await import('./files-cache.mjs');
-const {readZaloMessageHistory, countZaloMessageHistory} = probeOnly ? {} : await import('./history-cache.mjs');
-const {readZaloHistorySession} = probeOnly ? {} : await import('./history-session.mjs');
-const {CdpMessageObserver} = probeOnly ? {} : await import('./cdp-messages.mjs');
+const probeOnly = advanced;
+const {readZaloProfileCache} = await import('./name-cache.mjs');
+const {readZaloSharedFiles} = await import('./files-cache.mjs');
+const {readZaloMessageHistory, countZaloMessageHistory} = await import('./history-cache.mjs');
+const {readZaloHistorySession} = await import('./history-session.mjs');
+const {CdpMessageObserver} = await import('./cdp-messages.mjs');
 // Port resolution: env var wins, then the port published by start/autostart.ps1, then 9222.
 // Scripts move off 9222 when another app squats it, so the file must be honoured here too.
 function resolveCdpPort() {
@@ -56,8 +59,8 @@ function fs_readPortFile() {
   return fs.readFileSync(path.join(__dir, "data", "cdp-port.txt"), "utf8").trim();
 }
 const CDP_PORT = resolveCdpPort();
-const TRANSPORT = probeOnly ? 'official' : (process.env.ZCAP_TRANSPORT || 'tcp');
-if (!probeOnly && !['tcp', 'pipe', 'mitm'].includes(TRANSPORT)) throw new Error('Invalid ZCAP_TRANSPORT');
+const TRANSPORT = probeOnly ? 'official' : (process.env.ZCAP_TRANSPORT || (officialOnly ? 'pipe' : 'tcp'));
+if (!['tcp', 'pipe', 'mitm', 'official'].includes(TRANSPORT)) throw new Error('Invalid ZCAP_TRANSPORT');
 const connection = { transport: TRANSPORT, state: 'connecting', capturedThisRun: 0, hookInstalled: false };
 if (TRANSPORT === 'mitm' && process.env.ZCAP_MITM_ZALO_VERSION) connection.zaloVersion = process.env.ZCAP_MITM_ZALO_VERSION.slice(0, 64);
 const VIEWER_PORT = Number(process.env.ZCAP_VIEWER_PORT || 9333);
@@ -73,6 +76,12 @@ const seenPath = path.join(DATA_DIR,'seen-recalls.jsonl');
 const storageSettingsPath = path.join(DATA_DIR,'storage-settings.json');
 let storageSettings = {cacheLimitMiB:512};
 try {const saved=JSON.parse(fs.readFileSync(storageSettingsPath,'utf8')); if(Number.isInteger(saved.cacheLimitMiB) && saved.cacheLimitMiB>=16 && saved.cacheLimitMiB<=16384) storageSettings=saved;} catch {}
+// Ghost mode: hide read receipts / typing / activity in Zalo itself.
+// Persisted locally next to the other settings; applied live to every page.
+const ghostSettingsPath = path.join(DATA_DIR,'ghost-settings.json');
+let ghostSettings = {...GHOST_DEFAULTS};
+try {ghostSettings=normalizeGhostSettings(JSON.parse(fs.readFileSync(ghostSettingsPath,'utf8')));} catch {}
+const ghostStats = {suppressedSeen:0,suppressedTyping:0,suppressedOnline:0,lastAt:0};
 function makeWriter(filename) {
   return new RecordWriter(filename,(state,message)=>{if(state==='error')writeFailures.set(filename,message);else writeFailures.delete(filename);});
 }
@@ -543,11 +552,19 @@ function onRecall(rec) {
   toast(toastTitle, text ? String(text).slice(0, 180) : "(không có bản gốc đã lưu)");
 }
 
+function noteGhost(action, at) {
+  const key = action === 'seen' ? 'suppressedSeen' : action === 'typing' ? 'suppressedTyping' : action === 'online' ? 'suppressedOnline' : null;
+  if (!key) return;
+  ghostStats[key]++; ghostStats.lastAt = at || Date.now();
+  if (ghostStats[key] === 1 || ghostStats[key] % 25 === 0) log(`ghost: suppressed ${action} x${ghostStats[key]}`);
+}
+
 function handleRecord(obj) {
   const { kind, data, at } = obj;
   if (kind === "msg") { data._at = at; onMessage(data); }
   else if (kind === "recall") { data._at = at; onRecall(data); }
   else if (kind === "conversation") {noteConversation(data);}
+  else if (kind === "ghost") { noteGhost(data?.action, at); }
   else if (kind === "reaction") { data._at = at; onReaction(data); }
   else if (kind === "control") { data._at = at; onControl(data); }
   else if (kind === "names") { if (Array.isArray(data)) { let learned = 0; for (const p of data) { if (Array.isArray(p) && p[0] != null && p[1]) { noteName(p[0], p[1]); learned++; } } if (learned) changed(); } }
@@ -556,6 +573,8 @@ function handleRecord(obj) {
     flows.push(entry);
     if (flows.length > 500) flows.shift();
     flowStream.write(JSON.stringify(entry) + "\n");
+    // hook.js reports suppressed requests as flows with stage "ghost".
+    if (data?.stage === 'ghost') noteGhost(data.action, at);
   }
   else if (kind === "diagnostics") {
     const incoming = { at: at || Date.now(), ...data };
@@ -644,6 +663,7 @@ class CDP {
         if (parsed.kind === 'hook-status' && typeof parsed.data === 'string' && (parsed.data.startsWith('msg-store-found') || parsed.data.startsWith('installed-'))) {
           const wasActive = this.hasOverlay;
           this.hasOverlay = true;
+          this.pushGhostConfig().catch(() => {});
           if (!wasActive) this.seedOriginals().catch(() => {});
         }
         handleRecord(parsed);
@@ -652,7 +672,10 @@ class CDP {
     if (m.method === "Page.loadEventFired") {
       // Zalo reloaded: the auto-injected hook re-ran with a fresh window, so re-seed
       // disk originals into the page for the overlay.
-      setTimeout(() => { if (this.hasOverlay) this.seedOriginals().catch(() => {}); }, 1500);
+      setTimeout(() => {
+        if (this.hasOverlay) this.seedOriginals().catch(() => {});
+        this.pushGhostConfig().catch(() => {});
+      }, 1500);
     }
   }
   send(method, params) {
@@ -691,6 +714,8 @@ class CDP {
     await this.send('Network.enable').catch(()=>{});
     await this.send("Page.enable").catch(() => {});
     await this.send("Runtime.addBinding", { name: "__zcap" });
+    // Ghost mode config for future documents, then the hook itself.
+    await this.syncGhostScript();
     // re-inject on future document loads (reload / SPA re-mount)
     await this.send("Page.addScriptToEvaluateOnNewDocument", { source: HOOK_SRC }).catch(() => {});
     const r = await this.send("Runtime.evaluate", { expression: HOOK_SRC, awaitPromise: false, returnByValue: true });
@@ -698,8 +723,34 @@ class CDP {
       connection.hookInstalled = true;
       this.hasOverlay = true;
     }
+    await this.pushGhostConfig();
     log(`[${this.label}] inject ->`, r && r.result ? r.result.value : "?");
     if (this.hasOverlay) await this.seedOriginals();
+  }
+  // Keep the pre-load config script and the live page in sync with ghostSettings.
+  async syncGhostScript() {
+    if (this.targetType !== 'page') return;
+    try {
+      if (this.ghostScriptId) {
+        await this.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: this.ghostScriptId }).catch(() => {});
+        this.ghostScriptId = null;
+      }
+      const result = await this.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__zcapConfig=${JSON.stringify(ghostSettings)};` });
+      this.ghostScriptId = result?.identifier || null;
+    } catch {}
+  }
+  async pushGhostConfig() {
+    if (this.targetType !== 'page') return;
+    try {
+      await this.send('Runtime.evaluate', {
+        expression: `window.__zcapSetConfig&&window.__zcapSetConfig(${JSON.stringify(ghostSettings)})`,
+        returnByValue: true,
+      });
+    } catch {}
+  }
+  async applyGhostSettings() {
+    await this.syncGhostScript();
+    await this.pushGhostConfig();
   }
   async seedOriginals() {
     // Push disk-stored originals into the page so the in-Zalo overlay can show
@@ -721,6 +772,12 @@ class CDP {
 let originalSeedTimer=null;
 function scheduleOriginalSeeds(){if(originalSeedTimer)return;originalSeedTimer=setTimeout(()=>{originalSeedTimer=null;for(const cdp of attached.values())if(cdp.alive&&cdp.targetType==='page'&&cdp.hasOverlay)cdp.seedOriginals().catch(()=>{});},250);}
 const attached = new Map(); // targetId -> CDP
+function ghostSupported(){return TRANSPORT==='tcp' || TRANSPORT==='pipe';}
+function ghostState(){return {...ghostSettings, supported:ghostSupported(), stats:{...ghostStats}};}
+function applyGhostSettingsToPages(){
+  if(!ghostSupported())return;
+  for(const cdp of attached.values())if(cdp.alive&&cdp.targetType==='page')cdp.applyGhostSettings().catch(()=>{});
+}
 const targetBackoff = new Map(); // targetId -> { failures, retryAt }
 async function listTargets() {
   if (pipeBrowser) {
@@ -980,7 +1037,7 @@ async function startupRequest(req, res) {
 let maintenanceOperation=false;
 async function managementRequest(req,res) {
   const pathname=new URL(req.url,'http://x').pathname;
-  if(!['/api/storage','/api/backup','/api/restore','/api/read','/api/media/retry','/api/storage/retry','/api/storage/settings','/api/storage/clean','/api/history/key'].includes(pathname))return false;
+  if(!['/api/storage','/api/backup','/api/restore','/api/read','/api/media/retry','/api/storage/retry','/api/storage/settings','/api/storage/clean','/api/history/key','/api/ghost'].includes(pathname))return false;
   const json=(status,value)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8'});res.end(JSON.stringify(value));};
   if(['/api/storage','/api/backup'].includes(pathname) && !['GET','HEAD'].includes(req.method)){json(405,{error:'GET required'});return true;}
   if(!['/api/storage','/api/backup'].includes(pathname) && req.method!=='POST'){json(405,{error:'POST required'});return true;}
@@ -1077,6 +1134,14 @@ async function managementRequest(req,res) {
       maintenanceOperation=true;ownsMaintenance=true;
       if(input.mode!=='all' && input.mode!=='limit')throw new Error('Chọn cách dọn cache hợp lệ.');
       json(200,await trimCache(PNG_CACHE,input.mode==='all'?0:storageSettings.cacheLimitMiB*1024**2));
+    } else if(pathname==='/api/ghost'){
+      if(!hasGhostField(input))throw new Error('Cài đặt không hợp lệ.');
+      const next=normalizeGhostSettings(input,ghostSettings);
+      await atomicJson(ghostSettingsPath,next);
+      ghostSettings=next;
+      applyGhostSettingsToPages();
+      log(`ghost: hideSeen=${next.hideSeen} hideTyping=${next.hideTyping} hideOnline=${next.hideOnline} seenDelaySeconds=${next.seenDelaySeconds} supported=${ghostSupported()}`);
+      json(200,ghostState());
     } else if(pathname==='/api/history/key'){
       if (probeOnly) { json(404, {error: 'Bản này chỉ đọc kho đã lưu.'}); return true; }
       // Save/clear the user's own session key (dkey) for the local message-history
@@ -1123,7 +1188,7 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
         if(requestUrl.pathname==='/api/update/apply')throw new UpdateError('Bản EXE được cập nhật qua trang phát hành trên GitHub.');
         const release=JSON.parse(fs.readFileSync(path.join(__dir,'release.json'),'utf8').replace(/^\uFEFF/,''));
         res.writeHead(200,{'content-type':'application/json'});
-        res.end(JSON.stringify({distribution:probeOnly?'official-exe':'exe',current:release.version}));return;
+        res.end(JSON.stringify({distribution:(officialOnly||advanced)?'official-exe':'exe',current:release.version}));return;
       }
       const existing=await readUpdateState(__dir);
       if(['installing','restarting'].includes(existing.phase)&&Date.now()-existing.at<600000)throw new UpdateError('Đang cập nhật, vui lòng đợi.');
@@ -1363,11 +1428,11 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     res.end(JSON.stringify({ total: flows.length, diagnostics: lastDiagnostics, flows: flows.slice(-limit).reverse() }));
   } else if (req.url.startsWith("/api/stats")) {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({revision:instanceId+':'+revision,seenRevision,unread:unreadCount(),storage:{state:writeFailures.size?'error':'ready',message:[...writeFailures.values()][0]||'',invalidRecords,pending:writers.reduce((sum,writer)=>sum+writer.pending.length,0)}, application:'zalo-recall-capture', repository:__dir, messages: messages.size, recalls: recalls.length, reactions: reactionsByMsgId.size, controls: controls.length, flows: flows.length, diagnostics: lastDiagnostics, actionTypes: [...seenActionTypes].sort(), advanced, connection }));
+    res.end(JSON.stringify({revision:instanceId+':'+revision,seenRevision,unread:unreadCount(),storage:{state:writeFailures.size?'error':'ready',message:[...writeFailures.values()][0]||'',invalidRecords,pending:writers.reduce((sum,writer)=>sum+writer.pending.length,0)}, application:'zalo-recall-capture', repository:__dir, messages: messages.size, recalls: recalls.length, reactions: reactionsByMsgId.size, controls: controls.length, flows: flows.length, diagnostics: lastDiagnostics, actionTypes: [...seenActionTypes].sort(), advanced, connection, ghost: ghostState() }));
   } else {
     res.writeHead(404); res.end("not found");
   }
-},{postPaths:[startupPath,'/api/mitm/enable','/api/mitm/disable','/api/update/check','/api/update/apply','/api/restore','/api/read','/api/media/retry','/api/storage/retry','/api/storage/settings','/api/storage/clean','/api/history/key'],postTypes:{'/api/restore':'application/octet-stream'},allowCrossSiteGet:isAuthorizedInlineMediaRequest}));
+},{postPaths:[startupPath,'/api/mitm/enable','/api/mitm/disable','/api/update/check','/api/update/apply','/api/restore','/api/read','/api/media/retry','/api/storage/retry','/api/storage/settings','/api/storage/clean','/api/history/key','/api/ghost'],postTypes:{'/api/restore':'application/octet-stream'},allowCrossSiteGet:isAuthorizedInlineMediaRequest}));
 
 const VIEWER_HTML = fs.readFileSync(path.join(__dir, "viewer.html"), "utf8");
 

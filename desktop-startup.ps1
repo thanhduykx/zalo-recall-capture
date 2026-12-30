@@ -10,6 +10,12 @@ function Assert-SupportedStartupConfiguration {
     if (-not $settings.zaloExe -or -not (Test-Path -LiteralPath $settings.zaloExe -PathType Leaf)) {
         throw 'OFFICIAL_ZALO_REQUIRED'
     }
+    if (Test-Path -LiteralPath (Join-Path $here 'official-only') -PathType Leaf) {
+        # Official build connects through its own patched runtime copy.
+        $copyManifestPath = Join-Path (Split-Path -Parent $settings.zaloExe) 'zcap-runtime-copy.json'
+        if (-not (Test-Path -LiteralPath $copyManifestPath -PathType Leaf)) { throw 'OFFICIAL_ZALO_REQUIRED' }
+        return
+    }
     $zalo = Get-Item -LiteralPath $settings.zaloExe
     $installRoot = Join-Path $env:LOCALAPPDATA 'Programs\Zalo'
     if ($zalo.Name -ine 'Zalo.exe' -or $zalo.Directory.Parent.FullName -ine $installRoot -or

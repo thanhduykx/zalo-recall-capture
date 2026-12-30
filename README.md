@@ -28,6 +28,7 @@ Bản sao Zalo được tạo riêng trên chính máy người dùng; bộ tả
 - **Tệp đã chia sẻ:** xem chỉ mục tệp còn trong dữ liệu Zalo trên máy.
 - **Lịch sử tin nhắn:** mở tab là tự đọc phiên đăng nhập Zalo và chỉ mục tìm kiếm cục bộ; không cần dán khóa. Khóa tự lấy chỉ dùng trong bộ nhớ, không trả về dashboard hoặc ghi xuống đĩa. Chưa đăng nhập thì tự chờ và thử lại.
 - **Hoạt động:** xem phản ứng, sự kiện nhóm và chẩn đoán kết nối đã ghi nhận.
+- **Chế độ bóng (Ghost):** trong **Cài đặt**, bật **Ẩn đã xem** để Zalo ngừng gửi xác nhận đã đọc (`/api/message/seen*`, `/api/group/seen*`, `/api/e2ee/…/seen`), **Ẩn đang nhập** để ngừng gửi `/api/…/typing`, và **Ẩn hoạt động** (thử nghiệm) để bỏ nhịp `PING_ACTIVE`. Có thể đặt **Trì hoãn báo “Đã xem”** N giây: yêu cầu đã xem gốc được giữ lại rồi phát lại sau N giây (0 = không bao giờ báo; đóng trang sẽ cố gửi nốt). Yêu cầu bị chặn được hook trả lời thành công giả lập nên Zalo không báo lỗi; bộ đếm hiện trong Cài đặt, huy hiệu 👻 cạnh trạng thái kết nối và mỗi lần chặn được ghi thành luồng `ghost` ở tab Hoạt động. Chỉ hoạt động khi Recall nối trực tiếp vào Zalo PC qua hook (bản nguồn hoặc kết nối pipe), không ở chế độ MITM.
 - Trong **Cài đặt → Khởi động**, bật **Tự chạy khi đăng nhập Windows** để Recall chạy nền. Tùy chọn cần cấu hình Desktop trỏ tới bản Zalo PC chính thức có hỗ trợ kết nối.
 - **Cài đặt → Dung lượng & sao lưu:** xuất/nhập `.zcap.gz`, giới hạn cache ảnh chuyển đổi và dọn cache mà không xóa kho tin đã lưu.
 - Giao diện sáng/tối, giờ Việt Nam, nhớ bộ lọc và trạng thái đọc giữa các cửa sổ dùng chung kho.
@@ -40,6 +41,8 @@ Lịch sử lấy từ chỉ mục tìm kiếm nên nội dung có thể đã đ
 - File chưa tải, link hết hạn hoặc dữ liệu đã bị xóa khỏi mọi nguồn có thể không khôi phục được. Nhãn **Đã lưu trên máy** xác nhận đã có tệp cục bộ.
 - Đã kiểm tra kết nối/thu hồi theo ID trên Zalo PC 26.10.20; kết nối qua bản sao 26.11.20 và tự tải lịch sử đã hoạt động trên máy phát triển. Không cam kết các bản Zalo khác đều tương thích.
 - Chưa xác nhận trọn chuỗi gửi → lưu → thu hồi của tin mã hóa đầu cuối trên bản EXE phát hành. Kiểm thử giả lập không thay thế kết quả trên tài khoản thật.
+- **Chế độ bóng** bám vào các endpoint quan sát ở Zalo PC 26.12.20; bản Zalo mới có thể đổi đường dẫn — khi đó bộ đếm và luồng `ghost` sẽ đứng yên. Khi ẩn đã xem, Zalo vẫn đánh dấu đã đọc trên máy này (và có thể hiện lại chưa đọc sau khi mở lại). **Ẩn hoạt động** là thử nghiệm: máy chủ vẫn có thể coi việc socket đang kết nối là đang online.
+- Zalo PC 26.12 trở đi từ chối `--remote-debugging-pipe` trên bản cài chính thức (yêu cầu `zdbg-token` do Zalo ký). Vì vậy cả bản Desktop lẫn bản Official đều kết nối qua một bản sao runtime đã vá `debug-guard.js`; bản Official tự tạo bản sao đó trong `zalo-runtime/` (khoảng 700 MB mỗi bản Zalo, tự tạo lại khi Zalo nâng cấp). Bản cài Zalo gốc không bị sửa, nhưng chữ ký của bản sao không còn hợp lệ.
 - Đóng cửa sổ hoặc thoát riêng biểu tượng khay hệ thống vẫn có thể để agent tiếp tục lưu nền. Xem cách dừng ở dưới.
 
 ## Dữ liệu, sao lưu và nâng cấp

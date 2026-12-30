@@ -32,9 +32,12 @@ try {
     $tracked = if ($packagedVariant) {
         $variantFiles = @(
             'app-update.mjs','archive-backup.mjs','archive-query.mjs','archive-storage.mjs',
-            'capture-agent.mjs','cdp-pipe.mjs','desktop-setup.ps1','desktop-startup.ps1',
+            'capture-agent.mjs','cdp-messages.mjs','cdp-pipe.mjs','cdp-startup.ps1',
+            'desktop-setup.ps1','desktop-startup.ps1','files-cache.mjs','ghost.mjs',
+            'history-cache.mjs','history-session.mjs','hook.js',
             'jxl.mjs','jxl-codec.mjs','jxl-worker.mjs','local-http.mjs','media-download.mjs',
-            'message-media.mjs','message-time.mjs','open-app.ps1','recall-originals.mjs',
+            'message-media.mjs','message-time.mjs','name-cache.mjs','open-app.ps1',
+            'prepare-runtime-copy.mjs','recall-originals.mjs','runtime-copy.mjs',
             'tray.ps1','viewer.html','assets/recall-tray.ico','assets/recall-icon.png'
         )
         if ($Advanced) {

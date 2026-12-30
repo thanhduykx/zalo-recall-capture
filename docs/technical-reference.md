@@ -6,6 +6,7 @@ Tài liệu cho người chạy mã nguồn, tự build hoặc chẩn đoán k�
 
 - `capture-agent.mjs`: quản lý kết nối Zalo PC, nhận bản ghi và phục vụ HTTP trên loopback.
 - `hook.js`, `cdp-messages.mjs`: đọc kho tin sau xử lý trong renderer và quan sát bản tin socket được hỗ trợ. Không tự gửi tin thay người dùng.
+- `ghost.mjs`: cài đặt Chế độ bóng (ẩn đã xem / đang nhập / hoạt động); `capture-agent.mjs` đẩy sang `hook.js` qua `window.__zcapSetConfig`, lưu ở `data/ghost-settings.json`.
 - `history-session.mjs`: đọc phiên của tài khoản đang đăng nhập qua CDP sẵn có, không sửa module hoặc ghi khóa vào log/kho.
 - `history-cache.mjs`: sao chép chỉ mục `ftsm_<uid>.db`, mở bản sao read-only bằng SQLite/SQLCipher của runtime Zalo và dọn tệp sau khi đóng database. Không sửa database gốc.
 - `archive-storage.mjs`, `archive-backup.mjs`: ghi JSONL có hàng đợi, sao lưu và nhập bổ sung.
@@ -74,6 +75,10 @@ Chỉ mục FTS chứa văn bản đã chuẩn hóa; không bảo đảm giữ �
 Đường CDP có thể đọc tin mà Zalo đã xử lý để hiển thị; điều đó không có nghĩa ứng dụng tự giải mã độc lập Signal/Sync2. Tin thu hồi chỉ được coi có bản gốc khi đối chiếu đúng ID và có nội dung hợp lệ. Sidebar preview được gắn nhãn riêng, có thể bị cắt.
 
 Ảnh JXL được chuyển qua worker; file đính kèm được tải theo luồng, tối đa 128 MiB/tệp và ba lượt đồng thời. Cache ảnh chuyển đổi mặc định 512 MiB, có thể dọn lại. Không truy cập nội dung trang web chỉ vì người dùng gửi một URL.
+
+### Chế độ bóng (Ghost)
+
+Quan sát trên Zalo PC 26.12.20 (bundle renderer `compact-app-pc`): xác nhận đã đọc là các yêu cầu HTTP POST `/api/message/seen`, `/api/message/seenv2`, `/api/group/seen`, `/api/group/seenv2`, `/api/e2ee/pc/t/message/seen`, `/api/e2ee/pc/t/group/seen`; đang nhập là `/api/message/typing`, `/api/group/typing`; nhịp hoạt động là khung WebSocket `PING_ACTIVE` (cmd 4). `hook.js` bọc `XMLHttpRequest`/`fetch`/`WebSocket` trong trang renderer và, khi bật, trả lời giả lập `{"error_code":0,…}` (HTTP 200) cho các POST đó, hoặc bỏ khung cmd 4. Khi `seenDelaySeconds > 0`, POST đã xem gốc được xếp hàng và phát lại bằng XHR/fetch gốc (bỏ qua wrapper) sau N giây; `beforeunload` cố gửi nốt phần còn lại. `window.__zcapFlushDelayedSeen()` gửi ngay các yêu cầu đang chờ. Không có thay đổi nào ở phía máy chủ; nếu Zalo đổi đường dẫn, bộ đếm và luồng `ghost` ở tab Hoạt động sẽ không tăng. Cài đặt lưu ở `data/ghost-settings.json` (boolean + số giây 0–3600); không hỗ trợ ở chế độ MITM.
 
 ## 5. HTTP cục bộ và sao lưu
 

@@ -732,3 +732,23 @@ test("overlay preserves seeded media URLs across rememberOriginal, deduplicates 
   assert.equal(boxes.length, 1, "must replace prior missing box instead of duplicating");
   assert.equal(boxes[0].children[0].textContent, "🔓 Recovered via cliMsgId");
 });
+
+test("recall window: older loaded messages beyond the hot tail are archived and their later recall is detected", () => {
+  const messages = Array.from({ length: 220 }, (_, i) => ({
+    msgId: "w" + i, fromUid: "u1", msgType: 1, serverTime: i, message: "msg-" + i,
+  }));
+  const h = createHarness({ conversations: { alls: { c1: { messages } } } });
+  assert.equal(h.result, "installed");
+  const msgs = h.events.filter((e) => e.kind === "msg");
+  assert.equal(msgs.length, 220, "all loaded messages within the recall window are archived");
+  assert.equal(h.sandbox.__zcapOriginals.get("w0").content, "msg-0");
+
+  // Someone recalls the oldest loaded message (far outside the 120 hot tail).
+  const next = messages.map((m) => (m.msgId === "w0" ? { ...m, message: "" } : m));
+  h.setState({ conversations: { alls: { c1: { messages: next } } } });
+  h.rescan();
+  const recalls = h.events.filter((e) => e.kind === "recall");
+  assert.equal(recalls.length, 1);
+  assert.equal(recalls[0].data.msgIds[0], "w0");
+  assert.equal(h.sandbox.__zcapOriginals.get("w0").content, "msg-0", "original survives the recall");
+});

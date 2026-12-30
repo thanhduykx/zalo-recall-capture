@@ -226,6 +226,9 @@ dialog h2{margin:0;font-size:19px;letter-spacing:-.3px}
 #image-stage{overflow:auto;max-height:75vh;min-height:120px;text-align:center}
 #image-preview{max-width:100%;max-height:70vh;object-fit:contain;transform-origin:top left}
 #image-preview.zoomed{max-width:none;max-height:none;width:150%}
+#storage-dialog section{border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 12px;margin:12px 0}
+#storage-dialog section label{display:block;margin:7px 0}
+#ghost-status,#startup-status{font-size:12px;color:var(--muted);margin:6px 0 0;overflow-wrap:anywhere}
 #storage-dialog{width:560px;max-width:calc(100% - 24px);max-height:90vh;overflow:auto}
 .storage-summary{line-height:1.9}
 .storage-actions{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
@@ -335,6 +338,14 @@ dialog h2{margin:0;font-size:19px;letter-spacing:-.3px}
   <label><input type="checkbox" id="startup-enabled" aria-describedby="startup-status" disabled> Tự chạy khi đăng nhập Windows</label>
   <p id="startup-status" role="status"></p>
 </section>
+<section aria-labelledby="ghost-title">
+  <h3 id="ghost-title">Chế độ bóng (Ghost)</h3>
+  <label><input type="checkbox" id="ghost-seen" aria-describedby="ghost-status" disabled> Ẩn đã xem — người nhận không thấy “Đã xem”</label>
+  <label><input type="checkbox" id="ghost-typing" aria-describedby="ghost-status" disabled> Ẩn đang nhập — không hiện “đang gõ…”</label>
+  <label><input type="checkbox" id="ghost-online" aria-describedby="ghost-status" disabled> Ẩn hoạt động (thử nghiệm) — ngừng gửi nhịp PING_ACTIVE</label>
+  <label>Trì hoãn báo “Đã xem” (giây; 0 = không bao giờ báo)<input class="select" id="ghost-delay" type="number" min="0" max="3600" step="1" value="0" aria-describedby="ghost-status" disabled></label>
+  <p id="ghost-status" role="status"></p>
+</section>
 <h3>Dung lượng &amp; sao lưu</h3><div id="storage-summary" class="storage-summary"></div><p id="storage-message" role="status"></p><label>Giới hạn cache ảnh tạo lại (MiB)<input class="select" id="cache-limit" type="number" min="16" max="16384" step="1" value="512"></label><div class="storage-actions"><button type="button" id="save-cache-limit">Lưu giới hạn</button><button type="button" id="clean-cache">Dọn theo giới hạn</button><button type="button" id="clear-cache">Xóa cache ảnh tạo lại</button></div><p>Chỉ dọn ảnh xem trước do công cụ tạo. Tin nhắn, file đã lưu và cache gốc của Zalo được giữ lại.</p><div class="storage-actions"><a href="/api/backup" download id="backup-download">Tải bản sao lưu</a><a href="/api/export?tab=recall&amp;format=csv" download id="export-recall-csv">Xuất thu hồi (CSV)</a><a href="/api/export?tab=recall&amp;format=json" download id="export-recall-json">Xuất thu hồi (JSON)</a><a href="/api/export?tab=archive&amp;format=csv" download id="export-archive-csv">Xuất kho tin (CSV)</a><button type="button" id="restore-select">Khôi phục từ bản sao lưu</button><input type="file" id="restore-file" accept=".gz,.zcap.gz" hidden></div><p>Bản sao lưu chứa tin nhắn và file đính kèm đã lưu, không chứa khóa hay cấu hình kết nối. Khôi phục nhập bổ sung và giữ bản gốc đang có. Giới hạn giải nén: 2 GiB.</p><div id="restore-confirm" hidden><p id="restore-name"></p><button type="button" class="primary" id="restore-apply">Nhập bản sao lưu đã chọn</button></div></dialog>
 <dialog id="activity-dialog" aria-labelledby="activity-title"><div class="dialog-tools"><h2 id="activity-title">Hoạt động &amp; Giao thức Zalo</h2><button type="button" id="activity-refresh">Làm mới</button><button type="button" id="activity-close">Đóng</button></div><p id="activity-summary" class="update-note">Đang tải…</p><div class="activity-section"><h3>Phản ứng gần đây (WS 610/611/612)</h3><div id="activity-reactions" class="activity-list"></div></div><div class="activity-section"><h3>Sự kiện nhóm &amp; điều khiển (WS 601/603)</h3><div id="activity-events" class="activity-list"></div></div><div class="activity-section"><h3>Luồng giao thức gần đây (WS / HTTP / Redux)</h3><div id="activity-flows" class="activity-list"></div></div></dialog>
 <dialog id="advanced-dialog" aria-labelledby="advanced-dialog-title">
@@ -417,6 +428,12 @@ function showConnection(stats) {
   else if (connection.transport !== 'official') diagnostics.push(['Hook kho tin',connection.hookInstalled ? 'Đã cài' : 'Đang chờ'],['Thu hồi trong lịch sử',number(connection.historyRecallsObserved)]);
   if(stats.reactions) diagnostics.push(['Phản ứng',number(stats.reactions)]);
   if(stats.controls) diagnostics.push(['Sự kiện nhóm',number(stats.controls)]);
+  const ghost=stats.ghost||{};
+  const ghostOn=[ghost.hideSeen&&'ẩn đã xem',ghost.hideTyping&&'ẩn đang nhập',ghost.hideOnline&&'ẩn online'].filter(Boolean);
+  if(ghostOn.length){
+    diagnostics.push(['Chế độ bóng',ghostOn.join(', ')+' · đã chặn '+number(ghost.stats?.suppressedSeen||0)+' đã xem']);
+    $('transport').textContent += ' · 👻 ' + ghostOn.join(', ') + (ghost.hideSeen && ghost.seenDelaySeconds > 0 ? ' (+' + ghost.seenDelaySeconds + ' giây)' : '');
+  }
   $('diagnostics').innerHTML = diagnostics.map(([label,value]) => '<span>'+escapeHtml(label)+': <strong>'+escapeHtml(value)+'</strong></span>').join('');
   showAdvanced(stats);
 }
@@ -846,7 +863,63 @@ $('startup-enabled').onchange = async (event) => {
     savingStartupSettings = false;
   }
 };
-$('open-storage').onclick=async()=>{$('storage-dialog').showModal();if (!savingStartupSettings) void loadStartupSettings();$('storage-message').textContent='Đang tính dung lượng…';try{await storageInfo();$('storage-message').textContent='';}catch{$('storage-message').textContent='Không đọc được thông tin dung lượng. Hãy mở lại.';}};
+let ghostState = {supported:false, hideSeen:false, hideTyping:false, hideOnline:false, seenDelaySeconds:0, stats:{}};
+const ghostIds = ['ghost-seen','ghost-typing','ghost-online'];
+const ghostKeys = ['hideSeen','hideTyping','hideOnline'];
+function ghostDelayValue() {
+  const value = Math.round(Number($('ghost-delay').value));
+  return Number.isFinite(value) ? Math.max(0, Math.min(3600, value)) : 0;
+}
+function ghostPayload() {
+  return {hideSeen:$('ghost-seen').checked, hideTyping:$('ghost-typing').checked, hideOnline:$('ghost-online').checked, seenDelaySeconds:ghostDelayValue()};
+}
+function renderGhost(ghost) {
+  if (ghost && typeof ghost === 'object') ghostState = ghost;
+  const supported = ghostState.supported === true;
+  ghostKeys.forEach((key, index) => {
+    $(ghostIds[index]).checked = ghostState[key] === true;
+    $(ghostIds[index]).disabled = !supported;
+  });
+  $('ghost-delay').value = String(Number.isInteger(ghostState.seenDelaySeconds) ? ghostState.seenDelaySeconds : 0);
+  $('ghost-delay').disabled = !supported || ghostState.hideSeen !== true;
+  const stats = ghostState.stats || {};
+  const anyOn = ghostKeys.some(key => ghostState[key] === true);
+  const delayNote = ghostState.hideSeen === true
+    ? (ghostState.seenDelaySeconds > 0 ? ' “Đã xem” sẽ được báo sau ' + ghostState.seenDelaySeconds + ' giây.' : ' “Đã xem” không bao giờ được báo.')
+    : '';
+  $('ghost-status').textContent = !supported
+    ? 'Chỉ dùng được khi Recall nối trực tiếp vào Zalo PC qua hook (bản nguồn hoặc kết nối pipe), không ở chế độ MITM.'
+    : anyOn
+      ? 'Đã bật.' + delayNote + ' Từ lúc mở ứng dụng đã chặn: ' + number(stats.suppressedSeen || 0) + ' đã xem · ' + number(stats.suppressedTyping || 0) + ' đang nhập · ' + number(stats.suppressedOnline || 0) + ' nhịp online. Có hiệu lực ngay với yêu cầu kế tiếp.'
+      : 'Đang tắt. Bật để Zalo ngừng gửi xác nhận đã xem / đang nhập / hoạt động cho người khác.';
+}
+async function loadGhostSettings() {
+  ghostIds.forEach(id => $(id).disabled = true);
+  $('ghost-delay').disabled = true;
+  $('ghost-status').textContent = 'Đang đọc cài đặt chế độ bóng…';
+  try { renderGhost((await readJson('/api/stats', AbortSignal.timeout(10000))).ghost); }
+  catch { $('ghost-status').textContent = 'Không đọc được cài đặt chế độ bóng. Hãy mở lại Cài đặt.'; }
+}
+let savingGhost = false;
+function setGhostControlsDisabled(disabled) {
+  ghostKeys.forEach((key, index) => $(ghostIds[index]).disabled = disabled || ghostState.supported !== true);
+  $('ghost-delay').disabled = disabled || ghostState.supported !== true || !$('ghost-seen').checked;
+}
+async function saveGhost() {
+  if (savingGhost) return;
+  savingGhost = true;
+  setGhostControlsDisabled(true);
+  $('ghost-status').textContent = 'Đang lưu…';
+  try {
+    renderGhost(await updateRequest('/api/ghost', ghostPayload()));
+  } catch (error) {
+    renderGhost();
+    $('ghost-status').textContent = error.message;
+  } finally { savingGhost = false; }
+}
+for (const id of ghostIds) $(id).onchange = saveGhost;
+$('ghost-delay').onchange = saveGhost;
+$('open-storage').onclick=async()=>{$('storage-dialog').showModal();if (!savingStartupSettings) void loadStartupSettings();void loadGhostSettings();$('storage-message').textContent='Đang tính dung lượng…';try{await storageInfo();$('storage-message').textContent='';}catch{$('storage-message').textContent='Không đọc được thông tin dung lượng. Hãy mở lại.';}};
 $('storage-close').onclick=()=>$('storage-dialog').close();
 for(const [id,endpoint,input] of [['save-cache-limit','/api/storage/settings',()=>({cacheLimitMiB:Number($('cache-limit').value)})],['clean-cache','/api/storage/clean',()=>({mode:'limit'})],['clear-cache','/api/storage/clean',()=>({mode:'all'})]])$(id).onclick=async()=>{const button=$(id);button.disabled=true;try{const answer=await updateRequest(endpoint,input());await storageInfo();$('storage-message').textContent='Đã hoàn tất'+(answer.removed!==undefined?' · Đã dọn '+answer.removed+' tệp cache.':'.');}catch(error){$('storage-message').textContent=error.message;}finally{button.disabled=false;}};
 $('restore-select').onclick=()=>$('restore-file').click();

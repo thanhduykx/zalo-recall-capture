@@ -13,7 +13,37 @@
   const BINDING = "__zcap";
   if (typeof window[BINDING] !== "function") return "no-binding";
 
-  const HOOK_VERSION = 12;
+  const HOOK_VERSION = 13;
+
+  // ---- Ghost mode (hide read receipts / typing / activity) ------------------
+  // Config is pushed by the agent (window.__zcapConfig before load, then
+  // __zcapSetConfig). All flags default to off so Zalo behaves normally.
+  // Shared across hook instances in the same window: the network wrappers keep
+  // the object they captured at install time, so a later instance must mutate
+  // the same flags instead of replacing window.__zcapSetConfig's closure.
+  const ghostConfig = (typeof window !== "undefined" && window.__zcapGhostConfig) || {
+    hideSeen: false,
+    hideTyping: false,
+    hideOnline: false,
+    seenDelaySeconds: 0,
+  };
+  const applyGhostConfig = function (cfg) {
+    if (!cfg || typeof cfg !== "object") return;
+    for (const k of Object.keys(ghostConfig)) {
+      if (typeof ghostConfig[k] === "boolean" && typeof cfg[k] === "boolean") ghostConfig[k] = cfg[k];
+    }
+    const delay = Number(cfg.seenDelaySeconds);
+    if (Number.isFinite(delay) && delay >= 0) ghostConfig.seenDelaySeconds = Math.min(3600, delay);
+  };
+  if (typeof window !== "undefined") {
+    applyGhostConfig(window.__zcapConfig);
+    window.__zcapGhostConfig = ghostConfig;
+  }
+  window.__zcapSetConfig = function (cfg) {
+    applyGhostConfig(cfg);
+    return Object.assign({}, ghostConfig);
+  };
+
   const send = (kind, data) => {
     try {
       window[BINDING](JSON.stringify({ kind, data, at: Date.now(), href: location.href }));
@@ -608,6 +638,7 @@
     send("flow", Object.assign({ stage }, detail));
   }
 
+  const RECALL_SCAN_WINDOW = 300;
   function scan(store) {
     let st;
     try {
@@ -636,18 +667,21 @@
 
       const colKey = (colPath || "") + "::" + convId;
       const from = Math.max(0, msgs.length - 120);
+      // Wider window: every tracked message contributes cheap type/empty flags
+      // (so a recall of an older loaded message still changes the signature),
+      // while only the recent tail hashes content on every store update.
+      const processFrom = Math.max(0, msgs.length - RECALL_SCAN_WINDOW);
 
       let contentSig = msgs.length + "|";
-      for (let i = from; i < msgs.length; i++) {
+      for (let i = processFrom; i < msgs.length; i++) {
         const m = msgs[i];
         if (!m) continue;
         const id = idOf(m);
         if (!id) continue;
         const mt = msgTypeOf(m);
         const c = contentOf(m);
-        const cStr = typeof c === "string" ? c : asStr(c);
         const emp = isEmpty(c) || isExplicitUndo(m) || (mt != null && learnedUndoTypes.has(mt)) ? 0 : 1;
-        contentSig += id + ":" + (mt == null ? "" : mt) + "=" + emp + "#" + hashStr(cStr.slice(0, MAX_STR)) + ";";
+        contentSig += id + ":" + (mt == null ? "" : mt) + "=" + emp + (i >= from ? "#" + hashStr(asStr(c).slice(0, MAX_STR)) : "") + ";";
       }
       if (convSig.get(colKey) === contentSig) continue;
       convSig.set(colKey, contentSig);
@@ -655,7 +689,10 @@
       const currentIds = [];
       const currentIdSet = new Set();
 
-      for (let i = from; i < msgs.length; i++) {
+      // Once the collection changed, ingest originals across the wider window
+      // so older loaded messages (scrolled-up pages) are archived and can be
+      // recovered if they are recalled later.
+      for (let i = processFrom; i < msgs.length; i++) {
         const m = msgs[i];
         const id = idOf(m);
         if (!id) continue;
@@ -1196,9 +1233,121 @@
     }
   }
 
+  // ---- Ghost mode helpers ----------------------------------------------------
+  // Endpoints observed in official Zalo PC 26.12.20 (renderer axios requests):
+  //   seen:   /api/message/seen, /api/message/seenv2, /api/group/seen,
+  //           /api/group/seenv2, /api/e2ee/pc/t/message/seen, /api/e2ee/pc/t/group/seen
+  //   typing: /api/message/typing, /api/group/typing
+  // Matching is done on the path only (domain/version agnostic, query ignored).
+  const GHOST_OK_BODY = '{"error_code":0,"error_message":"","data":null}';
+  function ghostUrlDecision(url) {
+    const path = String(url || "").split(/[?#]/)[0];
+    if (!path) return null;
+    if (
+      ghostConfig.hideSeen &&
+      (/\/api\/(?:message|group)\/seen(?:v2)?$/i.test(path) || /\/api\/e2ee\/.*\/seen$/i.test(path))
+    ) return "seen";
+    if (ghostConfig.hideTyping && /\/api\/(?:message|group)\/typing$/i.test(path)) return "typing";
+    return null;
+  }
+  function ghostFetchResponse(url) {
+    try {
+      if (typeof Response === "function") {
+        return new Response(GHOST_OK_BODY, {
+          status: 200,
+          statusText: "OK",
+          headers: { "content-type": "application/json; charset=utf-8" },
+        });
+      }
+    } catch (_) {}
+    return {
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      url: String(url || ""),
+      redirected: false,
+      headers: {
+        get(name) { return /content-type/i.test(String(name)) ? "application/json; charset=utf-8" : null; },
+      },
+      json() { return Promise.resolve(JSON.parse(GHOST_OK_BODY)); },
+      text() { return Promise.resolve(GHOST_OK_BODY); },
+      arrayBuffer() { return Promise.resolve(new TextEncoder().encode(GHOST_OK_BODY).buffer); },
+    };
+  }
+  function fakeXhrRespond(xhr, decision, url) {
+    const set = (name, value) => {
+      try { Object.defineProperty(xhr, name, { configurable: true, enumerable: true, get() { return value; } }); } catch (_) {}
+    };
+    set("readyState", 4);
+    set("status", 200);
+    set("statusText", "OK");
+    set("responseURL", String(url || ""));
+    set("responseText", GHOST_OK_BODY);
+    set("response", String(xhr.responseType || "").toLowerCase() === "json" ? JSON.parse(GHOST_OK_BODY) : GHOST_OK_BODY);
+    try {
+      xhr.getAllResponseHeaders = () => "content-type: application/json; charset=utf-8\r\n";
+      xhr.getResponseHeader = (name) => (/content-type/i.test(String(name)) ? "application/json; charset=utf-8" : null);
+    } catch (_) {}
+    const fire = (type) => {
+      try {
+        if (typeof xhr.dispatchEvent === "function" && typeof Event === "function") xhr.dispatchEvent(new Event(type));
+        else if (typeof xhr["on" + type] === "function") xhr["on" + type]({ type, target: xhr });
+      } catch (_) {}
+    };
+    const respond = () => { fire("readystatechange"); fire("load"); fire("loadend"); };
+    if (typeof setTimeout === "function") setTimeout(respond, 0);
+    else respond();
+    emitFlow("ghost", { action: decision, via: "xhr", url: String(url || "").split(/[?#]/)[0] });
+  }
+  function wsFrameCommand(data) {
+    try {
+      let bytes = null;
+      if (typeof ArrayBuffer !== "undefined" && data instanceof ArrayBuffer) bytes = new Uint8Array(data);
+      else if (data && ArrayBuffer.isView && ArrayBuffer.isView(data)) bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      if (!bytes || bytes.length < 4 || bytes[0] !== 1) return null;
+      return bytes[1] | (bytes[2] << 8);
+    } catch (_) {
+      return null;
+    }
+  }
+
   function installNetworkFlowObserver() {
     if (window.__zcapNetHooked) return;
     window.__zcapNetHooked = true;
+
+    // Delayed "seen": when hideSeen is on and seenDelaySeconds > 0, the original
+    // POST is held back and replayed after the delay. Replay bypasses the ghost
+    // wrappers (native open/send/fetch) so Zalo finally reports the read.
+    const delayedSeenQueue = [];
+    function replayDelayedSeen(item, sync) {
+      try {
+        item.replay(!!sync);
+        emitFlow("ghost", { action: "seen-replay", via: item.via, url: String(item.url || "").split(/[?#]/)[0] });
+      } catch (_) {}
+    }
+    function queueDelayedSeen(item) {
+      const seconds = Number(ghostConfig.seenDelaySeconds);
+      if (!(seconds > 0)) return;
+      const ms = Math.min(3600, seconds) * 1000;
+      delayedSeenQueue.push(item);
+      if (delayedSeenQueue.length > 200) delayedSeenQueue.shift();
+      setTimeout(function () {
+        const index = delayedSeenQueue.indexOf(item);
+        if (index >= 0) delayedSeenQueue.splice(index, 1);
+        replayDelayedSeen(item, false);
+      }, ms);
+    }
+    window.__zcapFlushDelayedSeen = function () {
+      const pending = delayedSeenQueue.splice(0);
+      for (let i = 0; i < pending.length; i++) replayDelayedSeen(pending[i], false);
+      return pending.length;
+    };
+    try {
+      window.addEventListener("beforeunload", function () {
+        const pending = delayedSeenQueue.splice(0);
+        for (let i = 0; i < pending.length; i++) replayDelayedSeen(pending[i], true);
+      });
+    } catch (_) {}
 
     try {
       const OrigWS = window.WebSocket;
@@ -1219,6 +1368,12 @@
         const origSend = OrigWS.prototype.send;
         OrigWS.prototype.send = function (data) {
           try {
+            // Ghost "online": drop the client's PING_ACTIVE (cmd 4) heartbeat so the
+            // server does not treat this client as actively present.
+            if (ghostConfig.hideOnline && wsFrameCommand(data) === 4) {
+              emitFlow("ghost", { action: "online", via: "ws", cmd: 4, url: String(this.url || "").split("?")[0] });
+              return;
+            }
             emitWsFrame("ws_send", this.url, data);
           } catch (_) {}
           return origSend.apply(this, arguments);
@@ -1253,6 +1408,18 @@
           const t0 = Date.now();
           const rawUrl = typeof input === "string" ? input : (input && input.url) || "";
           const method = (init && init.method) || (input && input.method) || "GET";
+          try {
+            const decision = String(method).toUpperCase() === "POST" ? ghostUrlDecision(rawUrl) : null;
+            if (decision) {
+              emitFlow("ghost", { action: decision, via: "fetch", url: rawUrl.split(/[?#]/)[0] });
+              if (decision === "seen" && Number(ghostConfig.seenDelaySeconds) > 0) {
+                const target = typeof input === "string" ? input : rawUrl;
+                const replayInit = init && typeof init === "object" ? Object.assign({}, init) : undefined;
+                queueDelayedSeen({ via: "fetch", url: rawUrl, replay: function () { return origFetch(target, replayInit); } });
+              }
+              return Promise.resolve(ghostFetchResponse(rawUrl));
+            }
+          } catch (_) {}
           const p = origFetch.apply(this, arguments);
           try {
             const cleanUrl = rawUrl.split("?")[0];
@@ -1280,21 +1447,40 @@
 
     try {
       if (typeof window.XMLHttpRequest === "function") {
-        const origOpen = window.XMLHttpRequest.prototype.open;
-        const origSendXhr = window.XMLHttpRequest.prototype.send;
+        const OrigXHR = window.XMLHttpRequest;
+        const origOpen = OrigXHR.prototype.open;
+        const origSendXhr = OrigXHR.prototype.send;
         window.XMLHttpRequest.prototype.open = function (method, url) {
           try {
             this.__zcapMethod = String(method || "GET").toUpperCase();
             this.__zcapUrl = String(url || "").split("?")[0];
+            this.__zcapRawUrl = String(url || "");
+            this.__zcapGhostDecision = null;
           } catch (_) {}
           return origOpen.apply(this, arguments);
         };
         window.XMLHttpRequest.prototype.send = function () {
           try {
+            const rawUrl = this.__zcapRawUrl || this.__zcapUrl || "";
+            const method = this.__zcapMethod || "GET";
+            const decision = method === "POST" ? ghostUrlDecision(rawUrl) : null;
+            if (decision) {
+              this.__zcapGhostDecision = decision;
+              if (decision === "seen" && Number(ghostConfig.seenDelaySeconds) > 0) {
+                const ghostMethod = method, ghostUrl = rawUrl, ghostBody = arguments.length ? arguments[0] : null;
+                queueDelayedSeen({ via: "xhr", url: rawUrl, replay: function (sync) {
+                  const replayXhr = new OrigXHR();
+                  origOpen.call(replayXhr, ghostMethod, ghostUrl);
+                  try { replayXhr.setRequestHeader("Content-Type", "application/x-www-form-urlencoded"); } catch (_) {}
+                  origSendXhr.call(replayXhr, ghostBody, sync ? false : true);
+                } });
+              }
+              fakeXhrRespond(this, decision, rawUrl);
+              return undefined;
+            }
             const cleanUrl = this.__zcapUrl || "";
             if (/zalo|zing/i.test(cleanUrl)) {
               const t0 = Date.now();
-              const method = this.__zcapMethod || "GET";
               this.addEventListener("loadend", () => {
                 try {
                   emitFlow("http", { method, url: cleanUrl, status: this.status || 0, durationMs: Date.now() - t0, via: "xhr" });
@@ -1351,6 +1537,7 @@
       actionTypeCount: observedActions.size,
       trackedMessages: prev.size,
       originalsCount: originals.size,
+      ghost: Object.assign({}, ghostConfig),
       ua: typeof navigator !== "undefined" ? navigator.userAgent : "",
     });
   }
@@ -1394,6 +1581,9 @@
     scan,
     enhance,
     scanSidebar,
+    ghostConfig,
+    ghostUrlDecision,
+    wsFrameCommand,
   };
 
   let tries = 0;
