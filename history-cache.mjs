@@ -146,7 +146,7 @@ async function snapshotHistory(source) {
  *   `reason` is a short machine-ish tag for the UI, never a secret.
  */
 export async function readZaloMessageHistory(logger = () => {}, opts = {}) {
-  const { limit = 200, query = "", msgKey = "", sinceTs = 0 } = opts;
+  const { limit = 200, query = "", msgKey = "", sinceTs = 0, msgId = "" } = opts;
   const off = reason => ({ available: false, reason, items: [] });
 
   const hasActiveSession = Object.hasOwn(opts, 'session');
@@ -187,6 +187,7 @@ export async function readZaloMessageHistory(logger = () => {}, opts = {}) {
 
           const where = [];
           const params = [];
+          if (msgId) { where.push("msgId = ?"); params.push(String(msgId)); }
           if (ftsMatch) { where.push("searchIndex MATCH ?"); params.push(ftsMatch); }
           if (msgKey) { where.push("msgKey = ?"); params.push(String(msgKey)); }
           if (since > 0) { where.push("CAST(ts AS INTEGER) >= ?"); params.push(since); }

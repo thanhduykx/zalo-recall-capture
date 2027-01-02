@@ -552,6 +552,7 @@ function onRecall(rec) {
   recalls.push(entry); changed();
   indexRecall(entry);
   recallStream.write(JSON.stringify(entry) + "\n");
+  scheduleRecallBackfill(entry);
   // Loading old history must not emit a burst of new-message desktop alerts.
   if (rec.type === 'HISTORY_RECALL') return;
   scheduleOriginalSeeds();
@@ -565,6 +566,68 @@ function onRecall(rec) {
     : rec.recallReason === 'vanish' ? `⏳ 1 tin tự xóa vừa biến mất`
     : `🔓 ${who} vừa thu hồi 1 tin`;
   toast(toastTitle, text ? String(text).slice(0, 180) : "(không có bản gốc đã lưu)");
+}
+
+// ---------- recall original backfill from Zalo's local FTS index ------------
+// When a recall arrives for a message the archive never saw (e.g. Zalo synced
+// an already-recalled history item), Zalo's own FTS index often still holds the
+// content keyed by msgId. Backfill it so "Thiếu bản gốc" becomes recoverable.
+const backfillAttempted = new Set();
+let backfillBusy = false;
+function scheduleRecallBackfill(entry) {
+  if (!entry || !Array.isArray(entry.originals) || !entry.originals.some(o => o && o.missing && o.msgId)) return;
+  setTimeout(() => { backfillRecallOriginals(entry).catch(() => {}); }, 400);
+}
+async function backfillRecallOriginals(entry) {
+  if (backfillBusy || officialOnly) return;
+  const pending = (entry.originals || []).filter(o => o && o.missing && o.msgId && !backfillAttempted.has(String(o.msgId)));
+  if (!pending.length) return;
+  for (const o of pending) backfillAttempted.add(String(o.msgId));
+  backfillBusy = true;
+  try {
+    const session = await readZaloHistorySession(attached.values());
+    if (!session) return;
+    for (const o of pending) {
+      const result = await readZaloMessageHistory(log, { limit: 5, msgId: String(o.msgId), session });
+      if (!result?.available) return;
+      const hit = (result.items || []).find(it => String(it.msgId) === String(o.msgId) &&
+        typeof it.content === 'string' && it.content.trim() && !PLACEHOLDER_RE.test(it.content.trim()));
+      if (!hit) continue;
+      const msgId = String(o.msgId);
+      const record = {
+        msgId, cliMsgId: o.cliMsgId || undefined,
+        fromUid: hit.fromUid || o.fromUid || undefined,
+        conversationId: entry.conversationId,
+        msgType: hit.msgType || 'webchat',
+        content: hit.content,
+        ts: hit.ts || timestampMs(o.ts),
+        dName: o.dName || undefined,
+        source: 'zalo-fts',
+      };
+      const existing = messages.get(msgId);
+      if (existing && isUsableOriginal(existing)) { o.missing = false; o.source = 'archive-late'; }
+      else {
+        messages.set(msgId, record);
+        msgStream.write(JSON.stringify(record) + '\n');
+        o.missing = false; o.content = record.content; o.msgType = record.msgType; o.ts = record.ts; o.source = 'zalo-fts';
+        log(`recall backfill: restored original ${msgId} from Zalo FTS index`);
+      }
+      await rewriteRecalls();
+      changed();
+      scheduleOriginalSeeds();
+    }
+  } catch (e) {
+    log('recall backfill failed: ' + (e && e.message));
+  } finally { backfillBusy = false; }
+}
+async function rewriteRecalls() {
+  try {
+    await recallStream.flush();
+    const tmp = RECALLS_LOG + '.tmp';
+    const body = recalls.map(r => JSON.stringify(r)).join('\n') + (recalls.length ? '\n' : '');
+    await fs.promises.writeFile(tmp, body);
+    await fs.promises.rename(tmp, RECALLS_LOG);
+  } catch (e) { log('recalls rewrite failed: ' + (e && e.message)); }
 }
 
 function noteGhost(action, at) {
