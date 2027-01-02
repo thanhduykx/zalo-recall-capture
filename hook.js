@@ -88,7 +88,7 @@
 
   // ---- version-agnostic field extractors ------------------------------------
   const PLACEHOLDER =
-    /^\s*[\[(]?(?:(?:(?:bạn |ai đó )?(?:vừa |đã )?(?:thu h[ồo]i|x[oó]a(?:\s+bởi\s+[^.!]+)?)\s+(?:một\s+)?tin nhắn)|(?:tin nhắn(?:\s+này)?\s+(?:đã (?:được |bị )?)?|đã (?:được |bị )?)?(?:thu h[ồo]i|x[oó]a(?:\s+bởi\s+[^.!]+)?|tự\s+x[oó]a)|(?:this |the )?message (?:was |has been )?(?:recalled|unsent|deleted(?:\s+by\s+[^.!]+)?)|you unsent a message|unsent a message)[\])\s.!]*$/i;
+    /^\s*[\[(]?(?:(?:(?:bạn |ai đó )?(?:vừa |đã )?(?:thu h[ồo]i|x[oó]a(?:\s+bởi\s+[^.!]+)?|rút lại|gỡ tin nhắn|xóa bỏ)\s+(?:một\s+)?tin nhắn)|(?:tin nhắn(?:\s+này)?\s+(?:đã (?:được |bị )?)?|đã (?:được |bị )?)?(?:thu h[ồo]i|x[oó]a(?:\s+bởi\s+[^.!]+)?|tự\s+x[oó]a|rút lại)|(?:this |the )?message (?:was |has been )?(?:recalled|unsent|deleted(?:\s+by\s+[^.!]+)?|removed)|you unsent a message|unsent a message)[\])\s.!]*$/i;
 
   function idOf(m) {
     if (!m || typeof m !== "object") return null;
@@ -1245,9 +1245,9 @@
     if (!path) return null;
     if (
       ghostConfig.hideSeen &&
-      (/\/api\/(?:message|group)\/seen(?:v2)?$/i.test(path) || /\/api\/e2ee\/.*\/seen$/i.test(path))
+      (/\/api\/(?:message|group)\/seen(?:v\d+)?$/i.test(path) || /\/api\/e2ee\/.*\/seen(?:\/v?\d+)?$/i.test(path))
     ) return "seen";
-    if (ghostConfig.hideTyping && /\/api\/(?:message|group)\/typing$/i.test(path)) return "typing";
+    if (ghostConfig.hideTyping && /\/api\/(?:message|group)\/typing(?:v\d+)?$/i.test(path)) return "typing";
     return null;
   }
   function ghostFetchResponse(url) {
@@ -1558,7 +1558,12 @@
     scheduleEnhance();
     const mo = new MutationObserver(() => scheduleEnhance());
     if (document.body) mo.observe(document.body, { childList: true, subtree: true });
-    const tEnh = setInterval(scheduleEnhance, 2500);
+    const tEnh = setInterval(() => {
+      scheduleEnhance();
+      // Safety net for future Zalo versions that mutate the store without a
+      // dispatch: re-scan periodically even if subscribe never fires.
+      try { const s = window.__zcapMsgStore; if (s) scan(s); } catch (e) {}
+    }, 2500);
     const tDiag = setInterval(emitDiagnostics, 15000);
     return () => {
       try {
@@ -1591,7 +1596,7 @@
     installNetworkFlowObserver();
     const store = findMsgStore();
     if (!store) {
-      if (tries++ < 90) {
+      if (tries++ < 600) {
         setTimeout(install, 1000);
         return "waiting";
       }

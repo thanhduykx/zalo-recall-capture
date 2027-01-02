@@ -773,3 +773,20 @@ test("store harvest learns group names and isGroup flags for archive/activity la
   // A raw message object must never be mistaken for a conversation named after its message id.
   assert.equal(byId.has("msg-should-not-exist"), false);
 });
+
+test("future-proof: unknown recall wording and seen vN endpoints keep working", () => {
+  const messages = [
+    { msgId: "v1", fromUid: "u1", msgType: 1, serverTime: 1, message: "hello" },
+    { msgId: "v2", fromUid: "u1", msgType: 1, serverTime: 2, message: "world" },
+  ];
+  const h = createHarness({ conversations: { alls: { c1: { messages } } } });
+  assert.equal(h.result, "installed");
+  // A future Zalo build uses different recall wording.
+  const next = messages.map(m => m.msgId === "v1" ? { ...m, message: "Đã rút lại một tin nhắn" } : m);
+  h.setState({ conversations: { alls: { c1: { messages: next } } } });
+  h.rescan();
+  const recalls = h.events.filter(e => e.kind === "recall");
+  assert.equal(recalls.length, 1);
+  assert.equal(recalls[0].data.msgIds[0], "v1");
+  assert.equal(h.sandbox.__zcapOriginals.get("v1").content, "hello");
+});

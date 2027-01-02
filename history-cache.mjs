@@ -74,7 +74,27 @@ function bindingEntry() {
   if (override) return override;
   const exe = process.env.ZCAP_ZALO_EXE;
   if (!exe) return null;
-  return path.join(path.dirname(exe), "resources", "app.asar.unpacked", "native", "nativelibs", "sqlite3", "index.js");
+  const fixed = path.join(path.dirname(exe), "resources", "app.asar.unpacked", "native", "nativelibs", "sqlite3", "index.js");
+  if (fs.existsSync(fixed)) return fixed;
+  // Future layouts may move the bundled SQLCipher binding; search the app copy.
+  return findSqliteBinding(path.dirname(exe));
+}
+
+function findSqliteBinding(root) {
+  const stack = [root];
+  let visited = 0;
+  while (stack.length && visited < 4000) {
+    const directory = stack.pop();
+    let entries;
+    try { entries = fs.readdirSync(directory, { withFileTypes: true }); } catch { continue; }
+    visited++;
+    for (const entry of entries) {
+      const full = path.join(directory, entry.name);
+      if (entry.isDirectory()) stack.push(full);
+      else if (entry.isFile() && entry.name === 'index.js' && /sqlite3/i.test(path.basename(directory))) return full;
+    }
+  }
+  return null;
 }
 
 // Lazily loaded, cached across calls. States: undefined (untried), object, or null (unavailable).
@@ -182,28 +202,35 @@ export async function readZaloMessageHistory(logger = () => {}, opts = {}) {
       db = new sqlite.Database(tmp, sqlite.OPEN_READONLY, err => {
         if (err) { logger("history-cache: open failed: " + err.message); cleanup(db); return finish(off("open-failed")); }
         db.serialize(() => {
-          db.run(`PRAGMA key='${passphrase.replace(/'/g, "''")}'`);
-          db.run("PRAGMA cipher_compatibility = 3");
+          const runQuery = (compat) => {
+            db.run(`PRAGMA key='${passphrase.replace(/'/g, "''")}'`);
+            db.run(`PRAGMA cipher_compatibility = ${compat}`);
 
-          const where = [];
-          const params = [];
-          if (msgId) { where.push("msgId = ?"); params.push(String(msgId)); }
-          if (ftsMatch) { where.push("searchIndex MATCH ?"); params.push(ftsMatch); }
-          if (msgKey) { where.push("msgKey = ?"); params.push(String(msgKey)); }
-          if (since > 0) { where.push("CAST(ts AS INTEGER) >= ?"); params.push(since); }
-          const clause = where.length ? " WHERE " + where.join(" AND ") : "";
-          // Zalo's FTS index can hold several identical rows per message (same
-          // msgId); collapse them. Rows with no msgId keep their own rowid so
-          // distinct messages are never merged.
-          const sql = `SELECT msgId, content, msgKey, msgType, ts, fromUid FROM searchIndex${clause} GROUP BY CASE WHEN msgId IS NULL OR msgId='' THEN 'r'||rowid ELSE msgId END ORDER BY CAST(ts AS INTEGER) DESC LIMIT ?`;
-          params.push(cap);
+            const where = [];
+            const params = [];
+            if (msgId) { where.push("msgId = ?"); params.push(String(msgId)); }
+            if (ftsMatch) { where.push("searchIndex MATCH ?"); params.push(ftsMatch); }
+            if (msgKey) { where.push("msgKey = ?"); params.push(String(msgKey)); }
+            if (since > 0) { where.push("CAST(ts AS INTEGER) >= ?"); params.push(since); }
+            const clause = where.length ? " WHERE " + where.join(" AND ") : "";
+            // Zalo's FTS index can hold several identical rows per message (same
+            // msgId); collapse them. Rows with no msgId keep their own rowid so
+            // distinct messages are never merged.
+            const sql = `SELECT msgId, content, msgKey, msgType, ts, fromUid FROM searchIndex${clause} GROUP BY CASE WHEN msgId IS NULL OR msgId='' THEN 'r'||rowid ELSE msgId END ORDER BY CAST(ts AS INTEGER) DESC LIMIT ?`;
+            params.push(cap);
 
-          db.all(sql, params, (qerr, rows) => {
-            if (qerr) { logger("history-cache: query failed: " + qerr.message); cleanup(db); return finish(off("query-failed")); }
-            const items = (rows || []).map(normalizeRow);
-            cleanup(db);
-            finish({ available: true, reason: "ok", items });
-          });
+            db.all(sql, params, (qerr, rows) => {
+              if (qerr) {
+                // Future SQLCipher versions may need compatibility 4 instead of 3.
+                if (compat === 3) { logger("history-cache: retrying with cipher_compatibility=4"); return runQuery(4); }
+                logger("history-cache: query failed: " + qerr.message); cleanup(db); return finish(off("query-failed"));
+              }
+              const items = (rows || []).map(normalizeRow);
+              cleanup(db);
+              finish({ available: true, reason: "ok", items });
+            });
+          };
+          runQuery(3);
         });
       });
     } catch (e) {
@@ -237,13 +264,17 @@ export async function countZaloMessageHistory(logger = () => {}) {
       db = new sqlite.Database(tmp, sqlite.OPEN_READONLY, err => {
         if (err) { cleanup(db); return resolve(null); }
         db.serialize(() => {
-          db.run(`PRAGMA key='${passphrase.replace(/'/g, "''")}'`);
-          db.run("PRAGMA cipher_compatibility = 3");
-          db.all("SELECT count(DISTINCT msgId) AS c FROM searchIndex", (qerr, rows) => {
-            const c = !qerr && rows && rows[0] ? Number(rows[0].c) || 0 : null;
-            cleanup(db);
-            resolve(c);
-          });
+          const runCount = (compat) => {
+            db.run(`PRAGMA key='${passphrase.replace(/'/g, "''")}'`);
+            db.run(`PRAGMA cipher_compatibility = ${compat}`);
+            db.all("SELECT count(DISTINCT msgId) AS c FROM searchIndex", (qerr, rows) => {
+              if (qerr && compat === 3) return runCount(4);
+              const c = !qerr && rows && rows[0] ? Number(rows[0].c) || 0 : null;
+              cleanup(db);
+              resolve(c);
+            });
+          };
+          runCount(3);
         });
       });
     } catch { cleanup(db); resolve(null); }

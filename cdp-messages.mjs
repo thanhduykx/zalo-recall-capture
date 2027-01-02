@@ -186,6 +186,9 @@ export class CdpMessageObserver {
       if(bytes.length<4||bytes.length>LIMIT||bytes[0]!==1)return;
       const command=bytes.readUInt16LE(1),sub=bytes[3];if(command===2||command===4||bytes.length===4)return;
       const envelope=json(bytes.subarray(4));
+      // Tolerant handshake capture: future builds may change cmd/sub but the
+      // AUTHEN envelope still carries the base64 session key.
+      if(typeof envelope.key==='string'){const key=Buffer.from(envelope.key,'base64');if(key.length===16||key.length===32){this.close(requestId);this.keys.set(requestId,key);this.counts.wireSessionKeys++;return;}}
       if(command===1&&sub===1){const key=Buffer.from(envelope.key||'','base64');if(![16,32].includes(key.length))return;this.close(requestId);this.keys.set(requestId,key);this.counts.wireSessionKeys++;return;}
       const mode=envelope.encrypt;if(![0,1,2,3].includes(mode))return;
       let payload;

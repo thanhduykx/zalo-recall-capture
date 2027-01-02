@@ -14,26 +14,49 @@ export function readAsar(archive) {
   if (jsonSize < 2 || jsonSize > headerSize - 8 || dataOffset > archive.length) throw new Error('Invalid ASAR header bounds');
   const header = JSON.parse(archive.subarray(16, 16 + jsonSize).toString('utf8'));
   const entry = header.files?.['debug-guard.js'];
-  if (!entry || entry.unpacked || !/^\d+$/.test(String(entry.offset))) throw new Error('Packed debug-guard.js is missing');
-  const offset = dataOffset + Number(entry.offset);
-  if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(entry.size) || entry.size < 1 || offset + entry.size > archive.length) {
-    throw new Error('Invalid debug guard bounds');
+  if (entry && !entry.unpacked && /^\d+$/.test(String(entry.offset))) {
+    const offset = dataOffset + Number(entry.offset);
+    if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(entry.size) || entry.size < 1 || offset + entry.size > archive.length) {
+      throw new Error('Invalid debug guard bounds');
+    }
+    return { header, jsonSize, entry, offset, source: archive.subarray(offset, offset + entry.size).toString('utf8') };
   }
-  return { header, jsonSize, entry, offset, source: archive.subarray(offset, offset + entry.size).toString('utf8') };
+  // Future Zalo builds may rename or relocate the guard file. Scan packed files
+  // (smallest first, bounded) for one that still carries the debug guard.
+  const candidates = [];
+  const walk = (node, prefix) => {
+    for (const [name, value] of Object.entries(node.files || {})) {
+      const full = prefix ? `${prefix}/${name}` : name;
+      if (value.files) walk(value, full);
+      else if (!value.unpacked && /^\d+$/.test(String(value.offset)) && value.size >= 1 && value.size <= 4 * 1024 * 1024) candidates.push({ full, value });
+    }
+  };
+  walk(header, '');
+  candidates.sort((a, b) => a.value.size - b.value.size);
+  let scanned = 0;
+  for (const candidate of candidates) {
+    if (scanned > 64 * 1024 * 1024) break;
+    const offset = dataOffset + Number(candidate.value.offset);
+    if (!Number.isSafeInteger(offset) || offset + candidate.value.size > archive.length) continue;
+    const source = archive.subarray(offset, offset + candidate.value.size).toString('utf8');
+    scanned += candidate.value.size;
+    if (source.includes("'remote-debugging-pipe'") || source.includes('enforceDebugPolicy')) {
+      return { header, jsonSize, entry: candidate.value, offset, source, guardFile: candidate.full };
+    }
+  }
+  throw new Error('Packed debug-guard.js is missing');
 }
 
 export function allowPipeInAsar(archive) {
   const parsed = readAsar(archive);
   const { header, jsonSize, entry, offset, source } = parsed;
-  if (!source.includes('function enforceDebugPolicy(app)') || !source.includes('module.exports')) throw new Error('Unrecognized debug guard');
-  const array = /const\s+DISALLOWED_DEBUG_SWITCHES\s*=\s*\[([\s\S]*?)\];/.exec(source);
-  if (!array) throw new Error('Unrecognized disallowed-switch array');
-  const matches = [...array[1].matchAll(/(['"])remote-debugging-pipe\1[ \t]*,?/g)];
-  if (matches.length !== 1) throw new Error('Expected exactly one pipe restriction');
+  // Future guard shapes may rename the array/function; any guard with exactly
+  // one quoted pipe restriction can be patched the same way.
+  const matches = [...source.matchAll(/(['"])remote-debugging-pipe\1/g)];
+  if (matches.length !== 1) throw new Error(`Expected exactly one pipe restriction, found ${matches.length}`);
   const match = matches[0];
-  const position = array.index + array[0].indexOf('[') + 1 + match.index;
   const replacement = match[0].replace(/[^\r\n]/g, ' ');
-  const patchedSource = source.slice(0, position) + replacement + source.slice(position + match[0].length);
+  const patchedSource = source.slice(0, match.index) + replacement + source.slice(match.index + match[0].length);
   const guard = Buffer.from(patchedSource, 'utf8');
   if (guard.length !== entry.size) throw new Error('Guard byte length changed');
   if (entry.integrity) {

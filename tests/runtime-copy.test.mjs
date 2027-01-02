@@ -132,3 +132,30 @@ test('a failed copy retains an incomplete marker instead of claiming readiness',
   assert.equal(marker.complete, false);
   assert.equal(await fs.readFile(path.join(source, 'zcap-runtime-copy.json'), 'utf8'), 'reserved-name-conflict');
 });
+
+function archiveNamed(source, filename) {
+  const bytes = Buffer.from(source);
+  const header = { files: { [filename]: { size: bytes.length, offset: '0' }, 'other.txt': { size: 4, offset: String(bytes.length) } } };
+  const json = Buffer.from(JSON.stringify(header));
+  const headerSize = 8 + json.length;
+  const prefix = Buffer.alloc(16);
+  prefix.writeUInt32LE(4, 0); prefix.writeUInt32LE(headerSize, 4);
+  prefix.writeUInt32LE(headerSize - 4, 8); prefix.writeUInt32LE(json.length, 12);
+  return Buffer.concat([prefix, json, bytes, Buffer.from('KEEP')]);
+}
+
+test('future guard shapes and renamed guard files still patch the pipe restriction', () => {
+  const futureGuard = "const BLOCKED = ['remote-debugging-port', 'remote-debugging-pipe', 'inspect', 'js-flags'];\nfunction enforceDebugPolicy(app){ return BLOCKED.some(n => app.commandLine.hasSwitch(n)); }\nmodule.exports = {enforceDebugPolicy};";
+  const edited = allowPipeInAsar(archive(futureGuard));
+  assert.equal(blocksPipe(futureGuard, 'remote-debugging-pipe'), true);
+  const parsed = readAsar(edited.bytes);
+  assert.equal(blocksPipe(parsed.source, 'remote-debugging-pipe'), false);
+  for (const flag of ['remote-debugging-port', 'inspect', 'js-flags']) assert.equal(blocksPipe(parsed.source, flag), true);
+
+  const relocated = archiveNamed(guard, 'main/zz-guard.js');
+  const patched = allowPipeInAsar(relocated);
+  const reparsed = readAsar(patched.bytes);
+  assert.equal(blocksPipe(reparsed.source, 'remote-debugging-pipe'), false);
+  assert.equal(blocksPipe(reparsed.source, 'remote-debugging-port'), true);
+  assert.equal(patched.bytes.length, relocated.length);
+});

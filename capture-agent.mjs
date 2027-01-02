@@ -82,22 +82,61 @@ const ghostSettingsPath = path.join(DATA_DIR,'ghost-settings.json');
 let ghostSettings = {...GHOST_DEFAULTS};
 try {ghostSettings=normalizeGhostSettings(JSON.parse(fs.readFileSync(ghostSettingsPath,'utf8')));} catch {}
 const ghostStats = {suppressedSeen:0,suppressedTyping:0,suppressedOnline:0,lastAt:0};
+// CDP Fetch fallback: works even when a future Zalo build stops using the
+// renderer's window.XMLHttpRequest/window.fetch (e.g. moves HTTP to a worker).
+const GHOST_OK_BODY = '{"error_code":0,"error_message":"","data":null}';
+const GHOST_FETCH_PATTERNS = [
+  '*/api/message/seen*', '*/api/message/seenv2*', '*/api/group/seen*', '*/api/group/seenv2*',
+  '*/api/e2ee/*/seen*', '*/api/message/typing*', '*/api/group/typing*',
+];
+function ghostFetchDecision(url) {
+  const path = String(url || '').split(/[?#]/)[0].toLowerCase();
+  if (!path) return null;
+  if (ghostSettings.hideSeen && (/\/api\/(?:message|group)\/seen(?:v\d+)?$/.test(path) || /\/api\/e2ee\/.*\/seen(?:v\d+)?$/.test(path))) return 'seen';
+  if (ghostSettings.hideTyping && /\/api\/(?:message|group)\/typing(?:v\d+)?$/.test(path)) return 'typing';
+  return null;
+}
 function makeWriter(filename) {
   return new RecordWriter(filename,(state,message)=>{if(state==='error')writeFailures.set(filename,message);else writeFailures.delete(filename);});
 }
 let pipeBrowser = null;
+let pipeLog = null, pipeRespawnTimer = null, pipeRespawnDelay = 5000, pipeRespawnCount = 0;
 if (TRANSPORT === 'pipe') {
   const executable = process.env.ZCAP_ZALO_EXE;
   if (!executable || !fs.existsSync(executable)) throw new Error('ZCAP_ZALO_EXE must point to Zalo.exe');
-  const pipeLog = fs.createWriteStream(path.join(DATA_DIR, 'zalo-pipe.log'), { flags: 'a' });
+  pipeLog = fs.createWriteStream(path.join(DATA_DIR, 'zalo-pipe.log'), { flags: 'a' });
   pipeLog.on('error', error => log(`pipe log error: ${error.message}`));
-  pipeBrowser = new CdpPipe(executable, {
-    onOutput: output => pipeLog.write(output),
-  });
-  pipeBrowser.on('closed', error => { connection.state = 'disconnected'; log(error.message); });
+  pipeBrowser = startPipeBrowser(executable);
   const version = await pipeBrowser.start();
   connection.zaloVersion = version.userAgent.match(/Zalo\/([^ ]+)/)?.[1];
   log(`Zalo PC pipe ready: ${version.userAgent.match(/Zalo\/[^ ]+/)?.[0]}`);
+}
+// A crashed/closed Zalo must not end capture forever: respawn the pipe copy
+// with backoff (bounded) so future sessions reconnect without user action.
+function startPipeBrowser(executable) {
+  const browser = new CdpPipe(executable, { onOutput: output => pipeLog && pipeLog.write(output) });
+  browser.on('closed', error => { connection.state = 'disconnected'; log(error.message); schedulePipeRespawn(executable); });
+  return browser;
+}
+function schedulePipeRespawn(executable) {
+  if (pipeRespawnTimer) return;
+  pipeRespawnCount++;
+  if (pipeRespawnCount > 12) { log('pipe respawn gave up; mở lại Zalo Recall để kết nối lại.'); return; }
+  pipeRespawnTimer = setTimeout(async () => {
+    pipeRespawnTimer = null;
+    try {
+      const fresh = startPipeBrowser(executable);
+      const version = await fresh.start();
+      pipeBrowser = fresh;
+      pipeRespawnCount = 0; pipeRespawnDelay = 5000;
+      connection.zaloVersion = version.userAgent.match(/Zalo\/([^ ]+)/)?.[1];
+      log(`Zalo PC pipe respawned: ${version.userAgent.match(/Zalo\/[^ ]+/)?.[0]}`);
+    } catch (e) {
+      pipeRespawnDelay = Math.min(60000, pipeRespawnDelay * 2);
+      log('pipe respawn failed: ' + (e && e.message));
+      schedulePipeRespawn(executable);
+    }
+  }, pipeRespawnDelay);
 }
 
 const MESSAGES_LOG = path.join(DATA_DIR, "messages.jsonl");
@@ -358,6 +397,7 @@ function indexReaction(rec) {
     return;
   }
   applyReactionToMap(reactionsByMsgId, targetId, rec);
+  if (!messages.has(targetId)) scheduleReactionBackfill(targetId, rec.conversationId);
 }
 function attachPendingReactions(cliMsgId, msgId) {
   if (!cliMsgId || !msgId) return;
@@ -620,6 +660,71 @@ async function backfillRecallOriginals(entry) {
     log('recall backfill failed: ' + (e && e.message));
   } finally { backfillBusy = false; }
 }
+
+// ---------- reaction target backfill from Zalo's local FTS index -------------
+// Reactions often target messages the archive never captured (a reaction on an
+// old message while the chat was closed). Zalo's own FTS index still holds the
+// content keyed by msgId — backfill a lightweight record so the reaction list in
+// the activity panel shows real text/sender instead of "Tin #<id>". Same local
+// read-only source as the recall backfill above; no network, no API call.
+const reactionBackfillQueue = new Map(); // msgId -> {conversationId, attempts}
+let reactionBackfillTimer = null;
+let reactionBackfillBusy = false;
+function scheduleReactionBackfill(targetMsgId, conversationId) {
+  const id = String(targetMsgId || '');
+  if (!id || messages.has(id)) return;
+  const existing = reactionBackfillQueue.get(id);
+  if (existing) { existing.conversationId = existing.conversationId || String(conversationId || ''); return; }
+  reactionBackfillQueue.set(id, { conversationId: String(conversationId || ''), attempts: 0 });
+  if (reactionBackfillTimer) return;
+  reactionBackfillTimer = setTimeout(() => { reactionBackfillTimer = null; backfillReactionTargets().catch(() => {}); }, 800);
+}
+function retryReactionBackfill(delayMs) {
+  if (reactionBackfillTimer) return;
+  reactionBackfillTimer = setTimeout(() => { reactionBackfillTimer = null; backfillReactionTargets().catch(() => {}); }, delayMs);
+}
+async function backfillReactionTargets() {
+  if (reactionBackfillBusy || !reactionBackfillQueue.size) return;
+  const pending = [...reactionBackfillQueue.entries()];
+  reactionBackfillBusy = true;
+  try {
+    const session = await readZaloHistorySession(attached.values());
+    // No FTS session yet (e.g. right after startup, before CDP attach) — keep
+    // the queue and retry instead of silently dropping the targets.
+    if (!session) { retryReactionBackfill(15000); return; }
+    let available = true;
+    for (const [msgId, info] of pending) {
+      if (messages.has(msgId) || info.attempts >= 3) { reactionBackfillQueue.delete(msgId); continue; }
+      const result = await readZaloMessageHistory(log, { limit: 5, msgId, session });
+      if (!result?.available) { available = false; break; }
+      const hit = (result.items || []).find(it => String(it.msgId) === msgId &&
+        typeof it.content === 'string' && it.content.trim() && !PLACEHOLDER_RE.test(it.content.trim()));
+      reactionBackfillQueue.delete(msgId);
+      if (!hit) continue;
+      const record = {
+        msgId,
+        fromUid: hit.fromUid || undefined,
+        conversationId: info.conversationId || undefined,
+        msgType: hit.msgType || 'webchat',
+        content: hit.content,
+        ts: hit.ts || undefined,
+        source: 'zalo-fts',
+      };
+      messages.set(msgId, record);
+      msgStream.write(JSON.stringify(record) + '\n');
+      log(`reaction backfill: restored message ${msgId} from Zalo FTS index`);
+    }
+    changed();
+    if (!available) for (const [msgId, info] of pending) {
+      if (!messages.has(msgId) && info.attempts < 3 && !reactionBackfillQueue.has(msgId)) {
+        reactionBackfillQueue.set(msgId, { conversationId: info.conversationId, attempts: info.attempts + 1 });
+      }
+    }
+    if (reactionBackfillQueue.size) retryReactionBackfill(15000);
+  } catch (e) {
+    log('reaction backfill failed: ' + (e && e.message));
+  } finally { reactionBackfillBusy = false; }
+}
 async function rewriteRecalls() {
   try {
     await recallStream.flush();
@@ -678,6 +783,7 @@ class CDP {
     this.id = 0; this.pending = new Map(); this.ws = null; this.alive = false;
     this.sessionId = null; this.hasOverlay = false;
     this.targetType=targetType;this.socketIds=new Set();this.wireCounts={};
+    this.fetchEnabled=false;this.pausedFetches=new Set();
     this.wire=new CdpMessageObserver(handleRecord,counts=>{for(const [key,value]of Object.entries(counts)){connection[key]=(connection[key]||0)+value-(this.wireCounts[key]||0);}this.wireCounts=counts;});
   }
   connect() {
@@ -728,6 +834,7 @@ class CDP {
       if(frame?.opcode===2&&typeof frame.payloadData==='string'&&frame.payloadData.length<=6*1024*1024)this.wire.receive(m.params.requestId,Buffer.from(frame.payloadData,'base64'));
     }
     if(m.method==='Network.webSocketClosed'){this.socketIds.delete(m.params.requestId);this.wire.close(m.params.requestId);}
+    if (m.method === 'Fetch.requestPaused' && m.params) { this._onFetchPaused(m.params).catch(() => {}); return; }
     if (m.id && this.pending.has(m.id)) {
       const { resolve, reject, timer } = this.pending.get(m.id);
       this.pending.delete(m.id);
@@ -786,6 +893,7 @@ class CDP {
       // failing the attach every cycle (the old await rejected -> 15s timeout spam).
       await this.sendSoft('Runtime.runIfWaitingForDebugger');
       await this.sendSoft('Network.enable');
+      await this.syncGhostFetch();
       return;
     }
     await this.send("Runtime.enable");
@@ -802,6 +910,7 @@ class CDP {
       this.hasOverlay = true;
     }
     await this.pushGhostConfig();
+    await this.syncGhostFetch();
     log(`[${this.label}] inject ->`, r && r.result ? r.result.value : "?");
     if (this.hasOverlay) await this.seedOriginals();
   }
@@ -829,6 +938,49 @@ class CDP {
   async applyGhostSettings() {
     await this.syncGhostScript();
     await this.pushGhostConfig();
+    await this.syncGhostFetch();
+  }
+  // CDP Fetch fallback: intercepts seen/typing at the network layer even if a
+  // future Zalo build stops going through the renderer's XHR/fetch wrappers,
+  // and covers worker targets where hook.js is never injected.
+  async syncGhostFetch() {
+    const want = ghostSupported() && (ghostSettings.hideSeen || ghostSettings.hideTyping);
+    if (want === this.fetchEnabled) return;
+    if (want) {
+      this.fetchEnabled = await this.sendSoft('Fetch.enable', { patterns: GHOST_FETCH_PATTERNS }, 5000);
+      if (!this.fetchEnabled) log(`[${this.label}] Fetch.enable unavailable; ghost falls back to hook wrappers only`);
+    } else {
+      await this.sendSoft('Fetch.disable', {}, 3000);
+      this.fetchEnabled = false;
+      for (const requestId of [...this.pausedFetches]) {
+        try { await this.send('Fetch.continueRequest', { requestId }); } catch {}
+        this.pausedFetches.delete(requestId);
+      }
+    }
+  }
+  async _onFetchPaused(params) {
+    const requestId = params?.requestId;
+    if (!requestId) return;
+    const isPost = String(params?.request?.method || '').toUpperCase() === 'POST';
+    const decision = isPost ? ghostFetchDecision(params?.request?.url) : null;
+    try {
+      if (decision) {
+        this.pausedFetches.add(requestId);
+        noteGhost(decision, Date.now());
+        await this.send('Fetch.fulfillRequest', {
+          requestId,
+          responseCode: 200,
+          responseHeaders: [{ name: 'content-type', value: 'application/json; charset=utf-8' }],
+          body: Buffer.from(GHOST_OK_BODY).toString('base64'),
+        });
+      } else {
+        await this.send('Fetch.continueRequest', { requestId });
+      }
+      this.pausedFetches.delete(requestId);
+    } catch {
+      try { await this.send('Fetch.continueRequest', { requestId }); } catch {}
+      this.pausedFetches.delete(requestId);
+    }
   }
   async seedOriginals() {
     // Push disk-stored originals into the page so the in-Zalo overlay can show
@@ -854,7 +1006,7 @@ function ghostSupported(){return TRANSPORT==='tcp' || TRANSPORT==='pipe';}
 function ghostState(){return {...ghostSettings, supported:ghostSupported(), stats:{...ghostStats}};}
 function applyGhostSettingsToPages(){
   if(!ghostSupported())return;
-  for(const cdp of attached.values())if(cdp.alive&&cdp.targetType==='page')cdp.applyGhostSettings().catch(()=>{});
+  for(const cdp of attached.values())if(cdp.alive)cdp.applyGhostSettings().catch(()=>{});
 }
 const targetBackoff = new Map(); // targetId -> { failures, retryAt }
 async function listTargets() {
@@ -1478,8 +1630,24 @@ const server = http.createServer(protectLocalHandler(async (req, res) => {
     const limit = boundedInteger(u.searchParams.get("limit"), 200, 500) || 200;
     const formatReactRow = id => {
       const m = messages.get(String(id));
-      const conv = m ? conversationView(m, conversations) : {};
-      return { msgId: id, convName: conv.convName || '', isGroup: conv.isGroup ?? null, fromName: m ? nameOf(m.fromUid) : '', text: m ? String(textOfMsg(m) || '').slice(0, 120) : '', reactions: reactionsSummary(id) || [] };
+      // Reaction may target a message that is not in memory (e.g. an old message
+      // never captured). Fall back to the reaction record itself: it carries
+      // conversationId/isGroup/fromUid, enough to resolve conversation and actor.
+      const perMsg = reactionsByMsgId.get(String(id));
+      const records = perMsg ? [...perMsg.values()] : [];
+      const firstRec = records[0] || null;
+      const lastTs = records.reduce((max, r) => Math.max(max, r.ts || r.at || 0), 0) || undefined;
+      const conv = m ? conversationView(m, conversations) : (firstRec ? conversationView(firstRec, conversations) : {});
+      const fromName = m ? nameOf(m.fromUid) : (firstRec ? nameOf(firstRec.fromUid) : '');
+      let text = m ? String(textOfMsg(m) || '').slice(0, 120) : '';
+      // Media-only messages carry no text — show a short kind label instead of
+      // an empty line in the activity panel.
+      if (m && !text) {
+        const view = mediaView(m);
+        const labels = { sticker: '[Sticker]', image: '[Hình ảnh]', audio: '[Nhắn âm thanh]', video: '[Video]', link: '[Liên kết]' };
+        text = (view.media || String(m.msgType || '').toLowerCase() !== 'webchat') ? (labels[view.mediaKind] || '[Tệp đính kèm]') : '';
+      }
+      return { msgId: id, convName: conv.convName || '', isGroup: conv.isGroup ?? null, fromName, text, ts: lastTs, reactions: reactionsSummary(id) || [] };
     };
     const items = msgId
       ? [formatReactRow(msgId)]

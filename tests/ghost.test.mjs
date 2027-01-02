@@ -286,3 +286,19 @@ test("seenDelaySeconds holds the seen POST and replays it after the delay", asyn
   assert.equal(f.fetchCalls.length, 1, "fetch replayed after delay");
   assert.equal(f.fetchCalls[0].method, "POST");
 });
+
+test("ghost suppresses future seen/typing version suffixes (seen v3, typing v2)", () => {
+  const h = createHarness();
+  h.setConfig({ hideSeen: true, hideTyping: true });
+  for (const url of [
+    "https://tt-chat4.zalo.me/api/message/seenv3?x=1",
+    "https://tt-group4.zalo.me/api/group/seenv7?x=1",
+    "https://e2ee-chat.zalo.me/api/e2ee/pc/t/message/seen/v3?x=1",
+    "https://tt-chat4.zalo.me/api/message/typingv2?x=1",
+  ]) {
+    const xhr = h.xhr("POST", url);
+    assert.equal(xhr.sent, false, "suppressed: " + url);
+  }
+  const delivered = h.xhr("POST", "https://tt-chat4.zalo.me/api/message/seenx?x=1");
+  assert.equal(delivered.sent, true, "unknown suffix must not be suppressed");
+});

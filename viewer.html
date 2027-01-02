@@ -929,6 +929,17 @@ $('restore-file').onchange=()=>{const file=$('restore-file').files[0];$('restore
 $('restore-apply').onclick=async()=>{const file=$('restore-file').files[0];if(!file)return;const button=$('restore-apply');button.disabled=true;$('storage-close').disabled=true;$('storage-message').textContent='Đang kiểm tra và nhập bản sao lưu…';
 try{const sendRestore=async()=>{if(!updateRequestToken){const status=await readJson('/api/update/status',AbortSignal.timeout(8000));updateRequestToken=status.token;}return fetch('/api/restore',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Zcap-Update-Token':updateRequestToken},body:file,signal:AbortSignal.timeout(600000)});};let response=await sendRestore();if(response.status===403){updateRequestToken=null;response=await sendRestore();}let answer={};try{answer=await response.json();}catch{}if(!response.ok)throw new Error(answer.error||'Khôi phục chưa hoàn tất.');$('restore-confirm').hidden=true;$('restore-file').value='';$('storage-message').textContent='Đã nhập '+number(answer.restored)+' bản ghi.';await storageInfo();await load();}catch(error){$('storage-message').textContent=error.message;}finally{button.disabled=false;$('storage-close').disabled=false;}};
 $('storage-dialog').addEventListener('cancel',event=>{if($('restore-apply').disabled)event.preventDefault();});
+function renderActivityReaction(r) {
+  const title = r.convName ? ((r.isGroup === true ? 'Nhóm: ' : '') + r.convName) : r.fromName ? 'Bởi: ' + r.fromName : 'Không rõ chat · Tin #' + r.msgId;
+  const actors = [];
+  for (const g of (r.reactions || [])) for (const u of (g.users || [])) if (u && !actors.includes(u)) actors.push(u);
+  const who = actors.length ? actors.slice(0, 3).join(', ') + (actors.length > 3 ? '…' : '') : '';
+  const meta = [];
+  if (r.text) meta.push(escapeHtml(r.text));
+  if (r.ts) meta.push(escapeHtml(formatDate(r.ts)));
+  if (who) meta.push(escapeHtml(who));
+  return '<div class="activity-item"><strong>' + escapeHtml(title) + '</strong><div class="activity-meta">' + meta.join(' · ') + '</div>' + renderReactions(r) + '</div>';
+}
 async function loadActivity() {
   $('activity-summary').textContent = 'Đang tải sự kiện và luồng giao thức…';
   try {
@@ -942,7 +953,7 @@ async function loadActivity() {
     const hookVer = diag?.hookVersion ? 'Hook v' + diag.hookVersion + ' (' + (diag.discoveredPath || 'auto') + ')' : 'Chế độ socket';
     $('activity-summary').textContent = hookVer + ' · Phản ứng: ' + number(rxData.total) + ' · Sự kiện nhóm: ' + number(evData.total) + ' · Luồng: ' + number(flData.total) + cmds;
     $('activity-reactions').innerHTML = rxData.items.length
-      ? rxData.items.slice(0, 20).map(r => '<div class="activity-item"><strong>' + escapeHtml(r.convName ? (r.isGroup === true ? 'Nhóm: ' : '') + r.convName : (r.fromName ? 'Bởi: ' + r.fromName : 'Tin #' + r.msgId)) + '</strong>' + (r.text ? '<div class="activity-meta">' + escapeHtml(r.text) + '</div>' : '') + renderReactions(r) + '</div>').join('')
+      ? rxData.items.slice(0, 20).map(renderActivityReaction).join('')
       : '<p class="update-note">Chưa có phản ứng nào được ghi nhận.</p>';
     const actLabels = {join:'Tham gia nhóm',leave:'Rời nhóm',kick:'Mời ra khỏi nhóm',update:'Cập nhật nhóm',rename:'Đổi tên nhóm',pin:'Ghim tin nhắn',unpin:'Bỏ ghim'};
     $('activity-events').innerHTML = evData.items.length
